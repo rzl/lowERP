@@ -11,5 +11,24 @@ export default defineConfig({
         changeOrigin: true
       }
     }
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // Element Plus 单独打包
+          'element-plus': ['element-plus'],
+          // 路由页面按设计器分组
+          'designer': [
+            './src/views/entity-designer/index.vue',
+            './src/views/page-designer/index.vue',
+            './src/views/workflow-designer/index.vue'
+          ],
+          // Vue 核心
+          'vue-vendor': ['vue', 'vue-router', 'pinia']
+        }
+      }
+    },
+    chunkSizeWarningLimit: 500
   }
 });

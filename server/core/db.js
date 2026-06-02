@@ -32,9 +32,16 @@ function getPlatformDb() {
       filename: config.db.platformDbPath
     },
     useNullAsDefault: config.db.useNullAsDefault,
-    pool: { min: 1, max: 5 }
+    pool: { min: 1, max: 5 },
+    postProcessResponse: (result, queryContext) => result,
+    wrapIdentifier: (value, origImpl, queryContext) => origImpl(value)
   });
-  
+
+  // 启用 WAL 模式以支持读写并发
+  platformDb.raw('PRAGMA journal_mode = WAL;').catch(err => {
+    console.warn('平台数据库 WAL 模式启用失败:', err.message);
+  });
+
   return platformDb;
 }
 
@@ -64,7 +71,12 @@ function getTenantDb(tenantCode) {
     useNullAsDefault: config.db.useNullAsDefault,
     pool: { min: 1, max: 5 }
   });
-  
+
+  // 启用 WAL 模式以支持读写并发
+  db.raw('PRAGMA journal_mode = WAL;').catch(err => {
+    console.warn(`租户 [${tenantCode}] 数据库 WAL 模式启用失败:`, err.message);
+  });
+
   tenantConnections.set(tenantCode, db);
   return db;
 }
@@ -108,7 +120,10 @@ async function createTenantDatabase(tenantCode) {
     connection: { filename: tenantDbPath },
     useNullAsDefault: config.db.useNullAsDefault
   });
-  
+
+  // 启用 WAL 模式
+  await tempDb.raw('PRAGMA journal_mode = WAL;').catch(() => {});
+
   try {
     // 执行租户库迁移
     await tempDb.migrate.latest({

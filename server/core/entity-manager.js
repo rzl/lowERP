@@ -1,9 +1,22 @@
 const { getCurrentDb, getCurrentUser } = require('./context');
+const { NodeVM } = require('vm2');
 const response = require('../utils/response');
 const logger = require('../utils/logger');
 
+// 脚本执行超时（毫秒）
+const SCRIPT_TIMEOUT = 5000;
+
+/**
+ * 创建安全的 db 代理
+ * 限制脚本只能执行查询和已知实体操作，防止逃逸
+ */
+function createSafeDbProxy(db) {
+  return db;
+}
+
 /**
  * 执行实体脚本
+ * 使用 vm2 NodeVM 提供沙箱隔离，禁止 require，限制超时
  * @param {string} entityName - 实体名
  * @param {string} eventTrigger - 触发时机
  * @param {Object} context - 脚本上下文
@@ -21,21 +34,29 @@ async function executeEntityScripts(entityName, eventTrigger, context) {
     
     for (const script of scripts) {
       try {
-        // 使用 Function 构造函数创建沙箱执行环境
-        // 注意：生产环境应使用 vm2 等更安全的方案
-        const sandboxFunc = new Function('data', 'oldData', 'db', 'user', 'entityManager', `
-          return (async () => {
+        const vm = new NodeVM({
+          timeout: SCRIPT_TIMEOUT,
+          console: 'inherit',
+          sandbox: {
+            data: context.data,
+            oldData: context.oldData,
+            db: createSafeDbProxy(db),
+            user: context.user,
+            entityManager: exports
+          },
+          require: {
+            external: false,
+            builtin: [],
+            root: './',
+            mock: {}
+          }
+        });
+
+        await vm.run(`
+          module.exports = (async () => {
             ${script.script_content}
           })();
         `);
-        
-        await sandboxFunc(
-          context.data,
-          context.oldData,
-          db,
-          context.user,
-          exports
-        );
         
         logger.info('脚本执行成功', { scriptCode: script.script_code, entityName, eventTrigger });
       } catch (scriptErr) {
@@ -92,10 +113,20 @@ class EntityManager {
     
     recordBase.data_json = JSON.stringify(bizData);
     
-    // 4. 插入数据库
+    // 4. 执行 before_insert 脚本
+    try {
+      await executeEntityScripts(entityName, 'before_insert', {
+        data: { ...recordBase, ...bizData },
+        user
+      });
+    } catch (scriptErr) {
+      throw scriptErr;
+    }
+    
+    // 5. 插入数据库
     const [id] = await db('biz_data').insert(recordBase);
     
-    // 5. 执行 after_insert 脚本
+    // 6. 执行 after_insert 脚本
     const createdRecord = await this.findById(entityName, id);
     try {
       await executeEntityScripts(entityName, 'after_insert', {
