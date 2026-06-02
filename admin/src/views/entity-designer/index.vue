@@ -103,28 +103,38 @@
         </el-main>
         
         <!-- 右侧属性面板 -->
-        <el-aside v-if="currentEntity" width="300px" class="property-panel">
-          <div class="panel-title">实体属性</div>
-          <el-form :model="currentEntity" label-width="80px" size="small">
-            <el-form-item label="实体名称">
-              <el-input v-model="currentEntity.entity_name" disabled />
-            </el-form-item>
-            <el-form-item label="显示名称">
-              <el-input v-model="currentEntity.display_name" />
-            </el-form-item>
-            <el-form-item label="描述">
-              <el-input v-model="currentEntity.description" type="textarea" :rows="3" />
-            </el-form-item>
-            <el-form-item label="启用流程">
-              <el-switch v-model="currentEntity.enable_workflow" />
-            </el-form-item>
-            <el-form-item label="记录日志">
-              <el-switch v-model="currentEntity.enable_log" />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" size="small" @click="saveEntity">保存实体</el-button>
-            </el-form-item>
-          </el-form>
+        <el-aside v-if="currentEntity" width="320px" class="property-panel">
+          <el-tabs v-model="rightActiveTab">
+            <el-tab-pane label="属性" name="props">
+              <el-form :model="currentEntity" label-width="80px" size="small">
+                <el-form-item label="实体名称">
+                  <el-input v-model="currentEntity.entity_name" disabled />
+                </el-form-item>
+                <el-form-item label="显示名称">
+                  <el-input v-model="currentEntity.display_name" />
+                </el-form-item>
+                <el-form-item label="描述">
+                  <el-input v-model="currentEntity.description" type="textarea" :rows="3" />
+                </el-form-item>
+                <el-form-item label="启用流程">
+                  <el-switch v-model="currentEntity.enable_workflow" />
+                </el-form-item>
+                <el-form-item label="记录日志">
+                  <el-switch v-model="currentEntity.enable_log" />
+                </el-form-item>
+                <el-form-item>
+                  <el-button type="primary" size="small" @click="saveEntity">保存实体</el-button>
+                </el-form-item>
+              </el-form>
+            </el-tab-pane>
+            <el-tab-pane label="版本历史" name="versions">
+              <version-history
+                object-type="entity"
+                :object-code="currentEntity.entity_name"
+                @rollback="onVersionRollback"
+              />
+            </el-tab-pane>
+          </el-tabs>
         </el-aside>
       </el-container>
     </el-container>
@@ -185,6 +195,7 @@ import { ref, computed, onMounted, nextTick } from 'vue';
 import { Document, Plus, Refresh, ArrowLeft, Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import Sortable from 'sortablejs';
+import VersionHistory from '../../components/VersionHistory.vue';
 import {
   getEntities, getEntity, createEntity as apiCreateEntity,
   updateEntity, deleteEntity as apiDeleteEntity, publishEntity,
@@ -202,7 +213,15 @@ const loading = ref(false);
 const newEntity = ref({ entity_name: '', display_name: '', description: '' });
 const fieldTableRef = ref(null);
 let sortableInstance = null;
+const rightActiveTab = ref('props');
 const newField = ref({ field_name: '', display_name: '', data_type: 'string', is_required: false, is_list_visible: true, is_form_visible: true });
+
+function onVersionRollback() {
+  // 回滚后重新加载实体
+  if (currentEntity.value) {
+    selectEntity(currentEntity.value);
+  }
+}
 
 const fieldTypes = [
   { label: '文本', value: 'string' },

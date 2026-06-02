@@ -55,8 +55,10 @@
               <el-tag size="small">{{ currentWorkflow.entity_name }}</el-tag>
             </div>
             
-            <div class="flow-editor">
-              <div class="node-section">
+            <el-tabs v-model="workflowActiveTab">
+              <el-tab-pane label="设计" name="design">
+                <div class="flow-editor">
+                  <div class="node-section">
                 <h4>节点配置</h4>
                 <el-table :data="flowNodes" border size="small">
                   <el-table-column prop="id" label="节点ID" width="100" />
@@ -171,34 +173,45 @@
                 </div>
               </div>
               
-              <div v-if="selectedNode" class="node-property-panel">
-                <h4>节点属性: {{ selectedNode.name }}</h4>
-                <el-form :model="selectedNode" label-width="100px" size="small">
-                  <el-form-item label="节点名称">
-                    <el-input v-model="selectedNode.name" @change="onNodeChange" />
-                  </el-form-item>
-                  <el-form-item label="节点类型">
-                    <el-select v-model="selectedNode.type" @change="onNodeChange">
-                      <el-option label="开始" value="start" />
-                      <el-option label="审批" value="approval" />
-                      <el-option label="结束" value="end" />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item v-if="selectedNode.type === 'approval'" label="审批类型">
-                    <el-select v-model="selectedNode.assigneeType">
-                      <el-option label="角色" value="role" />
-                      <el-option label="用户" value="user" />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item v-if="selectedNode.type === 'approval'" label="审批值">
-                    <el-input v-model="selectedNode.assigneeValue" placeholder="如: manager" @change="onNodeChange" />
-                  </el-form-item>
-                  <el-form-item>
-                    <el-button type="danger" size="small" @click="deleteSelectedNode">删除节点</el-button>
-                  </el-form-item>
-                </el-form>
-              </div>
-            </div>
+                  <div v-if="selectedNode" class="node-property-panel">
+                    <h4>节点属性: {{ selectedNode.name }}</h4>
+                    <el-form :model="selectedNode" label-width="100px" size="small">
+                      <el-form-item label="节点名称">
+                        <el-input v-model="selectedNode.name" @change="onNodeChange" />
+                      </el-form-item>
+                      <el-form-item label="节点类型">
+                        <el-select v-model="selectedNode.type" @change="onNodeChange">
+                          <el-option label="开始" value="start" />
+                          <el-option label="审批" value="approval" />
+                          <el-option label="结束" value="end" />
+                        </el-select>
+                      </el-form-item>
+                      <el-form-item v-if="selectedNode.type === 'approval'" label="审批类型">
+                        <el-select v-model="selectedNode.assigneeType">
+                          <el-option label="角色" value="role" />
+                          <el-option label="用户" value="user" />
+                        </el-select>
+                      </el-form-item>
+                      <el-form-item v-if="selectedNode.type === 'approval'" label="审批值">
+                        <el-input v-model="selectedNode.assigneeValue" placeholder="如: manager" @change="onNodeChange" />
+                      </el-form-item>
+                      <el-form-item>
+                        <el-button type="danger" size="small" @click="deleteSelectedNode">删除节点</el-button>
+                      </el-form-item>
+                    </el-form>
+                  </div>
+                </div>
+              </el-tab-pane>
+              
+              <el-tab-pane label="版本历史" name="versions">
+                <version-history
+                  v-if="currentWorkflow"
+                  object-type="workflow"
+                  :object-code="currentWorkflow.workflow_code"
+                  @rollback="onVersionRollback"
+                />
+              </el-tab-pane>
+            </el-tabs>
           </div>
           <el-empty v-else description="请从左侧选择一个流程" />
         </el-main>
@@ -233,6 +246,7 @@
 import { ref, onMounted } from 'vue';
 import { Connection, ArrowLeft, Plus, Check, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import VersionHistory from '../../components/VersionHistory.vue';
 import {
   getWorkflows, getWorkflow, createWorkflow as apiCreateWorkflow,
   updateWorkflow, deleteWorkflow as apiDeleteWorkflow, publishWorkflow
@@ -243,7 +257,14 @@ const currentWorkflow = ref(null);
 const flowNodes = ref([]);
 const flowTransitions = ref([]);
 const showCreateDialog = ref(false);
+const workflowActiveTab = ref('design');
 const newWorkflow = ref({ workflow_code: '', workflow_name: '', entity_name: '', description: '' });
+
+function onVersionRollback() {
+  if (currentWorkflow.value) {
+    selectWorkflow(currentWorkflow.value);
+  }
+}
 const selectedNode = ref(null);
 const canvasRef = ref(null);
 const draggingNode = ref(null);

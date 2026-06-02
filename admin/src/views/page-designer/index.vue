@@ -172,6 +172,15 @@
                 <el-input v-model="pageJson" type="textarea" :rows="20" />
                 <el-button style="margin-top: 8px" @click="saveFromJson">从JSON保存</el-button>
               </el-tab-pane>
+              
+              <el-tab-pane label="版本历史" name="versions">
+                <version-history
+                  v-if="currentPage"
+                  object-type="page"
+                  :object-code="currentPage.page_code"
+                  @rollback="onVersionRollback"
+                />
+              </el-tab-pane>
             </el-tabs>
           </div>
           <el-empty v-else description="请从左侧选择一个页面" />
@@ -235,6 +244,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { Document, Plus, Refresh, ArrowLeft } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import VersionHistory from '../../components/VersionHistory.vue';
 import {
   getPages, getPage, createPage as apiCreatePage,
   updatePage, deletePage as apiDeletePage, publishPage,
@@ -454,6 +464,12 @@ async function handlePublish() {
     showPublishDialog.value = true;
   } catch (err) {
     ElMessage.error('加载菜单失败: ' + err.message);
+  }
+}
+
+function onVersionRollback() {
+  if (currentPage.value) {
+    selectPage(currentPage.value);
   }
 }
 

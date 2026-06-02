@@ -104,3 +104,24 @@ export function updateMenu(id, data) {
 export function deleteMenu(id) {
   return del(`/api/admin/designer/menus/${id}`);
 }
+
+// ========== 版本控制 ==========
+export function createSnapshot(data) {
+  return post('/api/admin/designer/snapshots', data);
+}
+
+export function getVersions(type, code) {
+  return get(`/api/admin/designer/versions?type=${type}&code=${code}`);
+}
+
+export function getVersion(id) {
+  return get(`/api/admin/designer/versions/${id}`);
+}
+
+export function rollbackVersion(id) {
+  return post(`/api/admin/designer/versions/${id}/rollback`);
+}
+
+export function deleteVersion(id) {
+  return del(`/api/admin/designer/versions/${id}`);
+}

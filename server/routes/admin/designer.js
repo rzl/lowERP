@@ -862,4 +862,248 @@ router.delete('/menus/:id', async (req, res, next) => {
   }
 });
 
+// ==================== 版本控制 ====================
+
+/**
+ * POST /api/admin/designer/snapshots
+ * 创建版本快照
+ */
+router.post('/snapshots', async (req, res, next) => {
+  try {
+    const db = getCurrentDb();
+    const { objectType, objectCode, versionName, changeSummary } = req.body;
+    const userId = req.user?.id;
+    
+    if (!objectType || !objectCode) {
+      return res.status(422).json(response.validationError([
+        { field: 'objectType', message: '对象类型不能为空' },
+        { field: 'objectCode', message: '对象编码不能为空' }
+      ]));
+    }
+    
+    // 根据类型查询当前数据
+    let snapshotData = {};
+    
+    if (objectType === 'entity') {
+      const entity = await db('sys_entity').where('entity_name', objectCode).first();
+      if (!entity) return res.status(404).json(response.notFound('实体不存在'));
+      const fields = await db('sys_field').where('entity_name', objectCode).orderBy('sort_order', 'asc');
+      snapshotData = { entity, fields };
+    } else if (objectType === 'page') {
+      const page = await db('sys_page').where('page_code', objectCode).first();
+      if (!page) return res.status(404).json(response.notFound('页面不存在'));
+      snapshotData = { page };
+    } else if (objectType === 'workflow') {
+      const workflow = await db('sys_workflow').where('workflow_code', objectCode).first();
+      if (!workflow) return res.status(404).json(response.notFound('工作流不存在'));
+      snapshotData = { workflow };
+    } else if (objectType === 'menu') {
+      const menu = await db('sys_menu').where('menu_code', objectCode).first();
+      if (!menu) return res.status(404).json(response.notFound('菜单不存在'));
+      snapshotData = { menu };
+    } else {
+      return res.status(422).json(response.error('不支持的对象类型', 422));
+    }
+    
+    // 生成版本号
+    const lastVersion = await db('sys_version_history')
+      .where({ object_type: objectType, object_code: objectCode })
+      .max('version_no as max')
+      .first();
+    const versionNo = (lastVersion.max || 0) + 1;
+    
+    const [id] = await db('sys_version_history').insert({
+      object_type: objectType,
+      object_code: objectCode,
+      version_no: versionNo,
+      version_name: versionName || `v${versionNo}`,
+      snapshot_json: JSON.stringify(snapshotData),
+      change_summary: changeSummary || '',
+      created_by: userId
+    });
+    
+    logger.info('创建版本快照', { objectType, objectCode, versionNo, userId });
+    res.json(response.success({ id, versionNo }, '版本快照创建成功'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/admin/designer/versions
+ * 获取版本列表
+ */
+router.get('/versions', async (req, res, next) => {
+  try {
+    const db = getCurrentDb();
+    const { type, code } = req.query;
+    
+    if (!type || !code) {
+      return res.status(422).json(response.error('缺少 type 或 code 参数', 422));
+    }
+    
+    const versions = await db('sys_version_history')
+      .where({ object_type: type, object_code: code })
+      .orderBy('version_no', 'desc')
+      .select('id', 'version_no', 'version_name', 'change_summary', 'created_by', 'created_at');
+    
+    res.json(response.success(versions));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/admin/designer/versions/:id
+ * 获取版本详情
+ */
+router.get('/versions/:id', async (req, res, next) => {
+  try {
+    const db = getCurrentDb();
+    const { id } = req.params;
+    
+    const version = await db('sys_version_history').where('id', id).first();
+    if (!version) {
+      return res.status(404).json(response.notFound('版本不存在'));
+    }
+    
+    if (version.snapshot_json) {
+      try { version.snapshot_json = JSON.parse(version.snapshot_json); } catch {}
+    }
+    
+    res.json(response.success(version));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/admin/designer/versions/:id/rollback
+ * 回滚到指定版本
+ */
+router.post('/versions/:id/rollback', async (req, res, next) => {
+  try {
+    const db = getCurrentDb();
+    const { id } = req.params;
+    const userId = req.user?.id;
+    
+    const version = await db('sys_version_history').where('id', id).first();
+    if (!version) {
+      return res.status(404).json(response.notFound('版本不存在'));
+    }
+    
+    let snapshot;
+    try {
+      snapshot = JSON.parse(version.snapshot_json);
+    } catch {
+      return res.status(422).json(response.error('版本快照数据损坏', 422));
+    }
+    
+    const { object_type, object_code } = version;
+    const tenantCode = req.headers['x-tenant-code'] || 'default';
+    
+    await db.transaction(async trx => {
+      if (object_type === 'entity') {
+        const { entity, fields } = snapshot;
+        // 更新实体
+        await trx('sys_entity').where('entity_name', object_code).update({
+          display_name: entity.display_name,
+          description: entity.description,
+          is_tree: entity.is_tree,
+          tree_field: entity.tree_field,
+          status_field: entity.status_field,
+          enable_workflow: entity.enable_workflow,
+          enable_log: entity.enable_log,
+          config_json: entity.config_json,
+          updated_at: new Date()
+        });
+        // 删除旧字段
+        await trx('sys_field').where('entity_name', object_code).del();
+        // 插入快照字段
+        if (fields?.length) {
+          for (const field of fields) {
+            const fieldData = { ...field };
+            delete fieldData.id;
+            delete fieldData.created_at;
+            delete fieldData.updated_at;
+            await trx('sys_field').insert(fieldData);
+          }
+        }
+      } else if (object_type === 'page') {
+        const { page } = snapshot;
+        await trx('sys_page').where('page_code', object_code).update({
+          page_name: page.page_name,
+          page_type: page.page_type,
+          entity_name: page.entity_name,
+          icon: page.icon,
+          description: page.description,
+          list_config: page.list_config,
+          form_config: page.form_config,
+          detail_config: page.detail_config,
+          style_config: page.style_config,
+          script_code: page.script_code,
+          enable_mobile: page.enable_mobile,
+          enable_pc: page.enable_pc,
+          updated_at: new Date()
+        });
+      } else if (object_type === 'workflow') {
+        const { workflow } = snapshot;
+        await trx('sys_workflow').where('workflow_code', object_code).update({
+          workflow_name: workflow.workflow_name,
+          entity_name: workflow.entity_name,
+          description: workflow.description,
+          is_enabled: workflow.is_enabled,
+          flow_config: workflow.flow_config,
+          updated_at: new Date()
+        });
+      } else if (object_type === 'menu') {
+        const { menu } = snapshot;
+        await trx('sys_menu').where('menu_code', object_code).update({
+          parent_id: menu.parent_id,
+          menu_name: menu.menu_name,
+          menu_type: menu.menu_type,
+          page_code: menu.page_code,
+          icon: menu.icon,
+          sort_order: menu.sort_order,
+          permission_code: menu.permission_code,
+          is_visible: menu.is_visible,
+          updated_at: new Date()
+        });
+      }
+    });
+    
+    // 刷新缓存
+    metadataCache.invalidate(tenantCode);
+    await metadataCache.loadTenantMetadata(tenantCode);
+    
+    logger.info('回滚版本', { versionId: id, objectType: object_type, objectCode: object_code, userId });
+    res.json(response.success(null, `已回滚到 ${version.version_name}`));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DELETE /api/admin/designer/versions/:id
+ * 删除版本
+ */
+router.delete('/versions/:id', async (req, res, next) => {
+  try {
+    const db = getCurrentDb();
+    const { id } = req.params;
+    
+    const version = await db('sys_version_history').where('id', id).first();
+    if (!version) {
+      return res.status(404).json(response.notFound('版本不存在'));
+    }
+    
+    await db('sys_version_history').where('id', id).del();
+    
+    logger.info('删除版本', { versionId: id, userId: req.user.id });
+    res.json(response.success(null, '版本删除成功'));
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;
