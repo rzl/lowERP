@@ -13,6 +13,52 @@
 | Phase 3: 多端适配与设计器 | 🟢 已完成 | 100% |
 | Phase 4: 完善与部署 | ⚪ 未开始 | 0% |
 
+## Phase 1 完成内容
+
+### 后端平台核心
+
+| 模块 | 文件 | 功能 |
+|------|------|------|
+| **Express 骨架** | `server/app.js` | 中间件链、路由挂载、优雅关闭 |
+| **多租户数据库** | `server/core/db.js` | 平台库 + 租户独立 SQLite 文件，自动切换 |
+| **租户解析** | `server/middleware/tenant-resolver.js` | `X-Tenant-Code` 头解析，租户 DB 按需初始化 |
+| **JWT 认证** | `server/middleware/auth.js` | Token 生成/验证/刷新，用户加载到上下文 |
+| **请求上下文** | `server/core/context.js` | cls-hooked 实现，异步调用透传 db/user |
+| **通用 CRUD** | `server/core/entity-manager.js` | 所有业务实体统一增删改查，biz_data JSON 存储 |
+| **元数据缓存** | `server/core/metadata-cache.js` | 租户级实体/字段/页面缓存，热刷新 |
+| **工作流引擎** | `server/core/workflow-engine.js` | 流程定义解析、实例启动、节点流转、待办/已办 |
+| **编码生成** | `server/core/sequence.js` | 按规则自动生成单据编号（PO/PI/SO 等） |
+| **脚本引擎** | `server/core/entity-manager.js` | `new Function` 沙箱执行 before/after 脚本 |
+
+### 前端基础
+
+| 模块 | 文件 | 功能 |
+|------|------|------|
+| **uni-app 动态表单** | `uniapp/src/components/lc-form/DynamicForm.vue` | 根据元数据渲染表单，支持 10+ 字段类型 |
+| **uni-app 动态列表** | `uniapp/src/components/lc-list/DataList.vue` | 搜索、下拉刷新、触底加载、操作按钮 |
+| **uni-app 登录** | `uniapp/src/pages/login/login.vue` | 账号密码登录，JWT 存储 |
+| **Vue3 Admin 仪表盘** | `admin/src/views/dashboard/index.vue` | 动态实体数据表格、统计卡片、增删改查 |
+| **API 代理** | `admin/vite.config.js` / `uniapp/vite.config.js` | `/api` 代理到 `localhost:3108` |
+
+### 数据库迁移
+
+| 迁移文件 | 内容 |
+|----------|------|
+| `001_create_sys_entities.js` | sys_entity、sys_field 表 |
+| `002_create_sys_pages_and_menus.js` | sys_page、sys_menu 表 |
+| `003_create_sys_workflows.js` | sys_workflow、sys_workflow_instance、sys_workflow_task 表 |
+| `004_create_sys_scripts.js` | sys_script 表 |
+| `005_create_users_roles_permissions.js` | sys_user、sys_role、sys_permission、关联表 |
+| `006_create_biz_data.js` | biz_data 统一业务数据表 |
+
+### 种子数据
+
+| 文件 | 内容 |
+|------|------|
+| `default-entities.js` | 商品、供应商、客户、仓库等基础实体 + 字段 + 菜单 |
+
+---
+
 ## Phase 3 完成内容
 
 ### 1. uni-app 微信小程序适配
