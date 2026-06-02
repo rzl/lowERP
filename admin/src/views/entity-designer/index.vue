@@ -57,7 +57,7 @@
               </el-button>
             </div>
             
-            <el-table :data="fields" border stripe size="small" row-key="field_name">
+            <el-table ref="fieldTableRef" :data="fields" border stripe size="small" row-key="field_name">
               <el-table-column type="index" width="40" />
               <el-table-column prop="field_name" label="字段名" width="120" />
               <el-table-column prop="display_name" label="显示名" width="120">
@@ -181,9 +181,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, nextTick } from 'vue';
 import { Document, Plus, Refresh, ArrowLeft, Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import Sortable from 'sortablejs';
 import {
   getEntities, getEntity, createEntity as apiCreateEntity,
   updateEntity, deleteEntity as apiDeleteEntity, publishEntity,
@@ -199,6 +200,8 @@ const showAddField = ref(false);
 const loading = ref(false);
 
 const newEntity = ref({ entity_name: '', display_name: '', description: '' });
+const fieldTableRef = ref(null);
+let sortableInstance = null;
 const newField = ref({ field_name: '', display_name: '', data_type: 'string', is_required: false, is_list_visible: true, is_form_visible: true });
 
 const fieldTypes = [
@@ -246,11 +249,41 @@ async function selectEntity(entity) {
     const data = await getEntity(entity.entity_name);
     currentEntity.value = { ...data };
     fields.value = data.fields || [];
+    await nextTick();
+    initFieldSortable();
   } catch (err) {
     ElMessage.error('加载字段失败: ' + err.message);
   } finally {
     loading.value = false;
   }
+}
+
+function initFieldSortable() {
+  if (sortableInstance) sortableInstance.destroy();
+  const tbody = fieldTableRef.value?.$el.querySelector('.el-table__body-wrapper tbody');
+  if (!tbody) return;
+  sortableInstance = Sortable.create(tbody, {
+    handle: '.el-table__row',
+    animation: 150,
+    onEnd: async (evt) => {
+      const { oldIndex, newIndex } = evt;
+      if (oldIndex === newIndex) return;
+      // 移动数组项
+      const moved = fields.value.splice(oldIndex, 1)[0];
+      fields.value.splice(newIndex, 0, moved);
+      // 更新 sort_order
+      fields.value.forEach((f, idx) => { f.sort_order = idx + 1; });
+      // 批量保存排序
+      try {
+        for (const field of fields.value) {
+          await updateField(currentEntity.value.entity_name, field.id, { sort_order: field.sort_order });
+        }
+        ElMessage.success('排序已保存');
+      } catch (err) {
+        ElMessage.error('排序保存失败: ' + err.message);
+      }
+    }
+  });
 }
 
 async function saveEntity() {

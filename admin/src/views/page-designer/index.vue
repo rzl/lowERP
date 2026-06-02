@@ -19,7 +19,7 @@
       </el-header>
       
       <el-container class="main-container">
-        <!-- 左侧页面列表 -->
+        <!-- 左侧页面列表 + 组件面板 -->
         <el-aside width="240px" class="page-sidebar">
           <div class="sidebar-header">页面列表</div>
           <el-scrollbar class="page-list">
@@ -35,6 +35,20 @@
               <el-tag size="small" class="page-type">{{ page.page_type }}</el-tag>
             </div>
           </el-scrollbar>
+          
+          <div class="component-panel" v-if="currentPage">
+            <div class="panel-title">组件面板</div>
+            <div
+              v-for="comp in componentTemplates"
+              :key="comp.type"
+              class="component-item"
+              draggable="true"
+              @dragstart="onDragStart($event, comp)"
+            >
+              <el-icon><component :is="comp.icon" /></el-icon>
+              <span>{{ comp.label }}</span>
+            </div>
+          </div>
         </el-aside>
         
         <!-- 中间配置区 -->
@@ -72,6 +86,68 @@
                     <el-button type="danger" @click="handleDeletePage(currentPage)">删除</el-button>
                   </el-form-item>
                 </el-form>
+              </el-tab-pane>
+              
+              <el-tab-pane label="画布" name="canvas">
+                <div class="canvas-drop-zone"
+                  @dragover.prevent
+                  @drop="onDrop"
+                >
+                  <div v-if="canvasComponents.length === 0" class="canvas-placeholder">
+                    从左侧组件面板拖拽组件到此处
+                  </div>
+                  <div
+                    v-for="(comp, idx) in canvasComponents"
+                    :key="comp._id"
+                    class="canvas-component"
+                    :class="{ selected: selectedComponent?._id === comp._id }"
+                    @click="selectComponent(comp)"
+                  >
+                    <div class="comp-header">
+                      <span class="comp-label">{{ comp.label }}</span>
+                      <div class="comp-actions">
+                        <el-button link size="small" @click.stop="moveComponent(idx, -1)">↑</el-button>
+                        <el-button link size="small" @click.stop="moveComponent(idx, 1)">↓</el-button>
+                        <el-button link type="danger" size="small" @click.stop="removeComponent(idx)">删除</el-button>
+                      </div>
+                    </div>
+                    <div class="comp-preview">
+                      <div v-if="comp.type === 'search-bar'" class="preview-search">
+                        <el-input placeholder="搜索..." disabled />
+                      </div>
+                      <div v-else-if="comp.type === 'data-table'" class="preview-table">
+                        <el-table :data="[]" size="small" border><el-table-column label="列1" /><el-table-column label="列2" /></el-table>
+                      </div>
+                      <div v-else-if="comp.type === 'form-card'" class="preview-form">
+                        <el-form label-width="80px" size="small"><el-form-item label="字段1"><el-input disabled /></el-form-item></el-form>
+                      </div>
+                      <div v-else-if="comp.type === 'detail-card'" class="preview-detail">
+                        <div class="detail-row"><span class="detail-label">字段:</span><span class="detail-value">值</span></div>
+                      </div>
+                      <div v-else-if="comp.type === 'stat-card'" class="preview-stat">
+                        <div class="stat-number">123</div><div class="stat-label">统计项</div>
+                      </div>
+                      <div v-else class="preview-generic">{{ comp.label }}</div>
+                    </div>
+                  </div>
+                </div>
+                
+                <div v-if="selectedComponent" class="component-property-panel">
+                  <h4>组件属性</h4>
+                  <el-form label-width="100px" size="small">
+                    <el-form-item label="组件类型">
+                      <el-input :model-value="selectedComponent.label" disabled />
+                    </el-form-item>
+                    <el-form-item label="标题">
+                      <el-input v-model="selectedComponent.config.title" />
+                    </el-form-item>
+                    <el-form-item v-if="selectedComponent.config.fields" label="字段">
+                      <el-select v-model="selectedComponent.config.fields" multiple style="width: 100%">
+                        <el-option v-for="f in pageFields" :key="f.field_name" :label="f.display_name" :value="f.field_name" />
+                      </el-select>
+                    </el-form-item>
+                  </el-form>
+                </div>
               </el-tab-pane>
               
               <el-tab-pane label="列表配置" name="list" v-if="currentPage.page_type === 'list'">
@@ -154,6 +230,63 @@ const listConfig = ref({ showSearch: true, pageSize: 20, columns: [] });
 const pageFields = ref([]);
 const pageJson = ref('');
 
+// 画布组件
+const canvasComponents = ref([]);
+const selectedComponent = ref(null);
+
+const componentTemplates = [
+  { type: 'search-bar', label: '搜索栏', icon: 'Search', config: { title: '搜索' } },
+  { type: 'data-table', label: '数据表格', icon: 'Grid', config: { title: '数据列表', fields: [] } },
+  { type: 'form-card', label: '表单卡片', icon: 'Document', config: { title: '表单', fields: [] } },
+  { type: 'detail-card', label: '详情卡片', icon: 'Tickets', config: { title: '详情', fields: [] } },
+  { type: 'stat-card', label: '统计卡片', icon: 'DataLine', config: { title: '统计数据' } }
+];
+
+function onDragStart(e, comp) {
+  e.dataTransfer.setData('application/json', JSON.stringify(comp));
+  e.dataTransfer.effectAllowed = 'copy';
+}
+
+function onDrop(e) {
+  const data = e.dataTransfer.getData('application/json');
+  if (!data) return;
+  try {
+    const comp = JSON.parse(data);
+    const instance = {
+      _id: 'comp_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      type: comp.type,
+      label: comp.label,
+      config: { ...comp.config }
+    };
+    if (instance.config.fields !== undefined) {
+      instance.config.fields = pageFields.value.map(f => f.field_name);
+    }
+    canvasComponents.value.push(instance);
+    selectedComponent.value = instance;
+  } catch (err) {
+    console.error('拖拽解析失败', err);
+  }
+}
+
+function selectComponent(comp) {
+  selectedComponent.value = comp;
+}
+
+function moveComponent(idx, dir) {
+  const newIdx = idx + dir;
+  if (newIdx < 0 || newIdx >= canvasComponents.value.length) return;
+  const temp = canvasComponents.value[idx];
+  canvasComponents.value[idx] = canvasComponents.value[newIdx];
+  canvasComponents.value[newIdx] = temp;
+}
+
+function removeComponent(idx) {
+  const removed = canvasComponents.value.splice(idx, 1)[0];
+  if (selectedComponent.value?._id === removed._id) {
+    selectedComponent.value = null;
+  }
+}
+
 onMounted(() => {
   refresh();
   loadEntities();
@@ -180,12 +313,27 @@ async function selectPage(page) {
     const data = await getPage(page.id);
     currentPage.value = { ...data };
     activeTab.value = 'basic';
+    selectedComponent.value = null;
 
     // 解析列表配置
     if (data.list_config && typeof data.list_config === 'object') {
       listConfig.value = data.list_config;
     } else if (data.list_config) {
       try { listConfig.value = JSON.parse(data.list_config); } catch {}
+    }
+
+    // 解析画布组件
+    if (data.form_config && typeof data.form_config === 'object') {
+      canvasComponents.value = data.form_config.components || [];
+    } else if (data.form_config) {
+      try {
+        const parsed = JSON.parse(data.form_config);
+        canvasComponents.value = parsed.components || [];
+      } catch {
+        canvasComponents.value = [];
+      }
+    } else {
+      canvasComponents.value = [];
     }
 
     // 加载关联实体的字段
@@ -214,6 +362,11 @@ async function savePage() {
     if (currentPage.value.page_type === 'list') {
       updateData.list_config = listConfig.value;
     }
+
+    // 保存画布组件到 form_config
+    updateData.form_config = {
+      components: canvasComponents.value
+    };
 
     await updatePage(currentPage.value.id, updateData);
     ElMessage.success('保存成功');
@@ -369,5 +522,137 @@ watch(currentPage, (page) => {
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+}
+
+/* 组件面板 */
+.component-panel {
+  border-top: 1px solid #e8e8e8;
+  padding: 8px;
+}
+
+.component-panel .panel-title {
+  font-size: 13px;
+  font-weight: bold;
+  padding: 8px 4px;
+  color: #333;
+}
+
+.component-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: #f5f5f5;
+  cursor: grab;
+  font-size: 13px;
+  transition: background 0.2s;
+}
+
+.component-item:hover {
+  background: #e6f0ff;
+}
+
+/* 画布 */
+.canvas-drop-zone {
+  min-height: 300px;
+  border: 2px dashed #ddd;
+  border-radius: 4px;
+  padding: 16px;
+  background: #fafafa;
+}
+
+.canvas-drop-zone.drag-over {
+  border-color: #2979ff;
+  background: #e6f0ff;
+}
+
+.canvas-placeholder {
+  text-align: center;
+  color: #999;
+  padding: 60px 20px;
+}
+
+.canvas-component {
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  transition: box-shadow 0.2s;
+}
+
+.canvas-component.selected {
+  border-color: #2979ff;
+  box-shadow: 0 0 0 2px #2979ff33;
+}
+
+.comp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: #f5f5f5;
+  border-bottom: 1px solid #e8e8e8;
+}
+
+.comp-label {
+  font-size: 13px;
+  font-weight: bold;
+  color: #333;
+}
+
+.comp-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.comp-preview {
+  padding: 12px;
+  pointer-events: none;
+}
+
+.preview-search .el-input {
+  width: 200px;
+}
+
+.preview-table .el-table {
+  width: 100%;
+}
+
+.preview-detail .detail-row {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.preview-detail .detail-label {
+  color: #999;
+  width: 60px;
+}
+
+.preview-stat .stat-number {
+  font-size: 24px;
+  font-weight: bold;
+  color: #2979ff;
+}
+
+.preview-stat .stat-label {
+  font-size: 12px;
+  color: #999;
+}
+
+.component-property-panel {
+  margin-top: 16px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #e8e8e8;
+  border-radius: 4px;
+}
+
+.component-property-panel h4 {
+  margin-bottom: 12px;
+  font-size: 14px;
 }
 </style>

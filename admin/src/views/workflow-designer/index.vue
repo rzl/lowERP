@@ -136,17 +136,67 @@
                 </el-button>
               </div>
               
-              <div class="flow-preview">
-                <h4>流程预览</h4>
-                <div class="flow-chart">
-                  <div v-for="(node, index) in flowNodes" :key="node.id" class="flow-node" :class="node.type">
-                    <div class="node-content">
-                      <div class="node-name">{{ node.name }}</div>
-                      <div class="node-type">{{ node.type === 'start' ? '开始' : node.type === 'approval' ? '审批' : '结束' }}</div>
+              <div class="flow-canvas-area" ref="canvasRef">
+                <h4>画布（拖拽节点调整位置，点击节点编辑属性）</h4>
+                <div class="flow-canvas">
+                  <svg class="connections-layer">
+                    <defs>
+                      <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                        <polygon points="0 0, 10 3.5, 0 7" fill="#999" />
+                      </marker>
+                    </defs>
+                    <path
+                      v-for="(conn, idx) in connections"
+                      :key="idx"
+                      :d="conn.path"
+                      class="connection-line"
+                      marker-end="url(#arrowhead)"
+                    />
+                  </svg>
+                  <div
+                    v-for="node in flowNodes"
+                    :key="node.id"
+                    class="flow-node-card"
+                    :class="[node.type, { selected: selectedNode?.id === node.id }]"
+                    :style="{ left: (node.x || 0) + 'px', top: (node.y || 0) + 'px' }"
+                    @mousedown.stop="onNodeDragStart($event, node)"
+                    @click.stop="selectNode(node)"
+                  >
+                    <div class="node-title">{{ node.name }}</div>
+                    <div class="node-meta">{{ nodeTypeLabel(node.type) }}</div>
+                    <div v-if="node.assigneeType && node.assigneeValue" class="node-assignee">
+                      {{ node.assigneeType }}: {{ node.assigneeValue }}
                     </div>
-                    <div v-if="index < flowNodes.length - 1" class="node-arrow">↓</div>
                   </div>
                 </div>
+              </div>
+              
+              <div v-if="selectedNode" class="node-property-panel">
+                <h4>节点属性: {{ selectedNode.name }}</h4>
+                <el-form :model="selectedNode" label-width="100px" size="small">
+                  <el-form-item label="节点名称">
+                    <el-input v-model="selectedNode.name" @change="onNodeChange" />
+                  </el-form-item>
+                  <el-form-item label="节点类型">
+                    <el-select v-model="selectedNode.type" @change="onNodeChange">
+                      <el-option label="开始" value="start" />
+                      <el-option label="审批" value="approval" />
+                      <el-option label="结束" value="end" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item v-if="selectedNode.type === 'approval'" label="审批类型">
+                    <el-select v-model="selectedNode.assigneeType">
+                      <el-option label="角色" value="role" />
+                      <el-option label="用户" value="user" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item v-if="selectedNode.type === 'approval'" label="审批值">
+                    <el-input v-model="selectedNode.assigneeValue" placeholder="如: manager" @change="onNodeChange" />
+                  </el-form-item>
+                  <el-form-item>
+                    <el-button type="danger" size="small" @click="deleteSelectedNode">删除节点</el-button>
+                  </el-form-item>
+                </el-form>
               </div>
             </div>
           </div>
@@ -194,6 +244,88 @@ const flowNodes = ref([]);
 const flowTransitions = ref([]);
 const showCreateDialog = ref(false);
 const newWorkflow = ref({ workflow_code: '', workflow_name: '', entity_name: '', description: '' });
+const selectedNode = ref(null);
+const canvasRef = ref(null);
+const draggingNode = ref(null);
+const dragOffset = ref({ x: 0, y: 0 });
+
+// 节点尺寸常量
+const NODE_W = 140;
+const NODE_H = 80;
+
+// 计算 SVG 连线
+const connections = computed(() => {
+  const list = [];
+  for (const trans of flowTransitions.value) {
+    const from = flowNodes.value.find(n => n.id === trans.from);
+    const to = flowNodes.value.find(n => n.id === trans.to);
+    if (!from || !to) continue;
+    const fx = (from.x || 0) + NODE_W / 2;
+    const fy = (from.y || 0) + NODE_H;
+    const tx = (to.x || 0) + NODE_W / 2;
+    const ty = (to.y || 0);
+    // 贝塞尔曲线
+    const path = `M ${fx} ${fy} C ${fx} ${fy + 40}, ${tx} ${ty - 40}, ${tx} ${ty}`;
+    list.push({ from: trans.from, to: trans.to, path });
+  }
+  return list;
+});
+
+function nodeTypeLabel(type) {
+  return type === 'start' ? '开始' : type === 'approval' ? '审批' : '结束';
+}
+
+function selectNode(node) {
+  selectedNode.value = node;
+}
+
+function onNodeChange() {
+  // 节点属性修改后同步到表格数据（flowNodes 已是响应式）
+}
+
+function deleteSelectedNode() {
+  if (!selectedNode.value) return;
+  const idx = flowNodes.value.findIndex(n => n.id === selectedNode.value.id);
+  if (idx > -1) {
+    flowNodes.value.splice(idx, 1);
+    // 删除关联的流转
+    flowTransitions.value = flowTransitions.value.filter(
+      t => t.from !== selectedNode.value.id && t.to !== selectedNode.value.id
+    );
+    selectedNode.value = null;
+  }
+}
+
+function onNodeDragStart(e, node) {
+  draggingNode.value = node;
+  dragOffset.value = {
+    x: e.clientX - (node.x || 0),
+    y: e.clientY - (node.y || 0)
+  };
+  document.addEventListener('mousemove', onNodeDrag);
+  document.addEventListener('mouseup', onNodeDragEnd);
+}
+
+function onNodeDrag(e) {
+  if (!draggingNode.value) return;
+  draggingNode.value.x = e.clientX - dragOffset.value.x;
+  draggingNode.value.y = e.clientY - dragOffset.value.y;
+}
+
+function onNodeDragEnd() {
+  draggingNode.value = null;
+  document.removeEventListener('mousemove', onNodeDrag);
+  document.removeEventListener('mouseup', onNodeDragEnd);
+}
+
+function ensureNodePositions() {
+  flowNodes.value.forEach((node, idx) => {
+    if (node.x == null) {
+      node.x = 40 + (idx % 3) * 200;
+      node.y = 40 + Math.floor(idx / 3) * 140;
+    }
+  });
+}
 
 onMounted(() => {
   refresh();
@@ -211,6 +343,7 @@ async function selectWorkflow(wf) {
   try {
     const data = await getWorkflow(wf.id);
     currentWorkflow.value = { ...data };
+    selectedNode.value = null;
 
     const flowConfig = data.flow_config || {};
     if (typeof flowConfig === 'string') {
@@ -226,6 +359,7 @@ async function selectWorkflow(wf) {
       flowNodes.value = flowConfig.nodes || [];
       flowTransitions.value = flowConfig.transitions || [];
     }
+    ensureNodePositions();
   } catch (err) {
     ElMessage.error('加载流程详情失败: ' + err.message);
     flowNodes.value = [];
@@ -239,13 +373,15 @@ function addNode() {
   while (ids.includes(newId)) {
     newId = 'node_' + (Math.floor(Math.random() * 1000));
   }
-
+  const idx = flowNodes.value.length;
   flowNodes.value.push({
     id: newId,
     name: '新节点',
     type: 'approval',
     assigneeType: 'role',
-    assigneeValue: ''
+    assigneeValue: '',
+    x: 40 + (idx % 3) * 200,
+    y: 40 + Math.floor(idx / 3) * 140
   });
 }
 
@@ -428,61 +564,102 @@ async function handleDeleteWorkflow(wf) {
   padding: 12px;
 }
 
-.node-section h4, .transition-section h4, .flow-preview h4 {
+.node-section h4, .transition-section h4, .flow-canvas-area h4 {
   margin-bottom: 12px;
   font-size: 14px;
   color: #333;
 }
 
-.flow-preview {
+.flow-canvas-area {
   border: 1px solid #e8e8e8;
   border-radius: 4px;
   padding: 12px;
 }
 
-.flow-chart {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+.flow-canvas {
+  position: relative;
+  width: 100%;
+  height: 420px;
+  background: #fafafa;
+  border: 1px dashed #ddd;
+  border-radius: 4px;
+  overflow: hidden;
 }
 
-.flow-node {
-  width: 160px;
-  padding: 12px;
+.connections-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.connection-line {
+  fill: none;
+  stroke: #999;
+  stroke-width: 2;
+}
+
+.flow-node-card {
+  position: absolute;
+  width: 140px;
+  padding: 10px;
   border-radius: 8px;
   text-align: center;
   border: 2px solid #ddd;
+  background: #fff;
+  cursor: grab;
+  user-select: none;
+  z-index: 2;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.08);
 }
 
-.flow-node.start {
+.flow-node-card:active {
+  cursor: grabbing;
+}
+
+.flow-node-card.selected {
+  box-shadow: 0 0 0 3px #2979ff33, 0 4px 12px rgba(0,0,0,0.15);
+}
+
+.flow-node-card.start {
   background: #e6f0ff;
   border-color: #2979ff;
 }
 
-.flow-node.approval {
+.flow-node-card.approval {
   background: #fff0e6;
   border-color: #f3a73f;
 }
 
-.flow-node.end {
+.flow-node-card.end {
   background: #e6fff0;
   border-color: #18bc37;
 }
 
-.node-name {
+.node-title {
   font-weight: bold;
-  font-size: 14px;
+  font-size: 13px;
 }
 
-.node-type {
-  font-size: 12px;
+.node-meta {
+  font-size: 11px;
   color: #666;
   margin-top: 4px;
 }
 
-.node-arrow {
-  font-size: 20px;
+.node-assignee {
+  font-size: 10px;
   color: #999;
+  margin-top: 4px;
+}
+
+.node-property-panel {
+  border: 1px solid #e8e8e8;
+  border-radius: 4px;
+  padding: 12px;
+  background: #fff;
 }
 </style>
