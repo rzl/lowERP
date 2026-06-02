@@ -3,6 +3,57 @@ const response = require('../utils/response');
 const logger = require('../utils/logger');
 
 /**
+ * 执行实体脚本
+ * @param {string} entityName - 实体名
+ * @param {string} eventTrigger - 触发时机
+ * @param {Object} context - 脚本上下文
+ */
+async function executeEntityScripts(entityName, eventTrigger, context) {
+  try {
+    const db = getCurrentDb();
+    if (!db) return;
+    
+    const scripts = await db('sys_script')
+      .where('entity_name', entityName)
+      .where('event_trigger', eventTrigger)
+      .where('is_enabled', 1)
+      .select('*');
+    
+    for (const script of scripts) {
+      try {
+        // 使用 Function 构造函数创建沙箱执行环境
+        // 注意：生产环境应使用 vm2 等更安全的方案
+        const sandboxFunc = new Function('data', 'oldData', 'db', 'user', 'entityManager', `
+          return (async () => {
+            ${script.script_content}
+          })();
+        `);
+        
+        await sandboxFunc(
+          context.data,
+          context.oldData,
+          db,
+          context.user,
+          exports
+        );
+        
+        logger.info('脚本执行成功', { scriptCode: script.script_code, entityName, eventTrigger });
+      } catch (scriptErr) {
+        logger.error('脚本执行失败', { 
+          scriptCode: script.script_code, 
+          error: scriptErr.message 
+        });
+        // 业务脚本失败应阻止操作
+        throw scriptErr;
+      }
+    }
+  } catch (err) {
+    logger.error('执行实体脚本失败', { entityName, eventTrigger, error: err.message });
+    throw err;
+  }
+}
+
+/**
  * 实体管理引擎 - 通用CRUD操作
  * 所有业务实体通过此引擎进行增删改查
  */
@@ -44,10 +95,23 @@ class EntityManager {
     // 4. 插入数据库
     const [id] = await db('biz_data').insert(recordBase);
     
-    // 5. 记录历史
+    // 5. 执行 after_insert 脚本
+    const createdRecord = await this.findById(entityName, id);
+    try {
+      await executeEntityScripts(entityName, 'after_insert', {
+        data: createdRecord,
+        user
+      });
+    } catch (scriptErr) {
+      // 脚本失败，删除刚创建的记录（回滚）
+      await db('biz_data').where('id', id).del();
+      throw scriptErr;
+    }
+    
+    // 6. 记录历史
     await this._saveHistory(id, entityName, 'create', null, recordBase);
     
-    // 6. 返回完整记录
+    // 7. 返回完整记录
     return this.findById(entityName, id);
   }
   
@@ -98,15 +162,31 @@ class EntityManager {
     
     updateBase.data_json = JSON.stringify(newBizData);
     
-    // 5. 执行更新
+    // 5. 执行 before_update 脚本
+    const updatedData = { ...this._formatRecord(oldRecord), ...data };
+    await executeEntityScripts(entityName, 'before_update', {
+      data: updatedData,
+      oldData: this._formatRecord(oldRecord),
+      user
+    });
+    
+    // 6. 执行更新
     await db('biz_data')
       .where({ id, entity_name: entityName })
       .update(updateBase);
     
-    // 6. 记录历史
+    // 7. 执行 after_update 脚本
+    const newRecord = await this.findById(entityName, id);
+    await executeEntityScripts(entityName, 'after_update', {
+      data: newRecord,
+      oldData: this._formatRecord(oldRecord),
+      user
+    });
+    
+    // 8. 记录历史
     await this._saveHistory(id, entityName, 'update', oldRecord, { ...oldRecord, ...updateBase });
     
-    // 7. 返回更新后的记录
+    // 9. 返回更新后的记录
     return this.findById(entityName, id);
   }
   
