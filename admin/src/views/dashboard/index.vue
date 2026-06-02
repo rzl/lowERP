@@ -13,6 +13,17 @@
         <el-aside width="220px" class="sidebar">
           <el-menu :default-active="String(activeMenuId)" class="el-menu-vertical">
             <menu-tree :menus="menus" @select="handleMenuSelect" />
+            <el-menu-item index="approval" @click="$router.push('/approval')">
+              <el-icon><DocumentChecked /></el-icon>
+              <span>审批中心</span>
+            </el-menu-item>
+            <el-sub-menu index="platform">
+              <template #title>
+                <el-icon><Tools /></el-icon>
+                <span>平台管理</span>
+              </template>
+              <el-menu-item index="p-1" @click="$router.push('/tenant')">租户管理</el-menu-item>
+            </el-sub-menu>
             <el-sub-menu index="designer">
               <template #title>
                 <el-icon><Setting /></el-icon>
@@ -127,7 +138,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import axios from 'axios';
-import { Document, Setting } from '@element-plus/icons-vue';
+import { Document, Setting, DocumentChecked, Tools } from '@element-plus/icons-vue';
 import MenuTree from '../../components/MenuTree.vue';
 
 const router = useRouter();

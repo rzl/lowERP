@@ -5,9 +5,34 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>lowERP - 低代码管理系统</title>
+    <style>
+      #loading { text-align: center; padding: 60px; font-family: sans-serif; }
+      #loading h1 { color: #409eff; }
+      #error { display: none; padding: 20px; color: #f56c6c; background: #fef0f0; white-space: pre-wrap; word-break: break-all; }
+    </style>
+    <script>
+      window.addEventListener('error', function(e) {
+        var el = document.getElementById('error');
+        if (el) { el.style.display = 'block'; el.textContent = 'Error: ' + e.message + '\n' + (e.error && e.error.stack || ''); }
+        var ld = document.getElementById('loading');
+        if (ld) ld.style.display = 'none';
+      });
+      window.addEventListener('unhandledrejection', function(e) {
+        var el = document.getElementById('error');
+        if (el) { el.style.display = 'block'; el.textContent = 'Unhandled: ' + e.reason; }
+        var ld = document.getElementById('loading');
+        if (ld) ld.style.display = 'none';
+      });
+    </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="error"></div>
+    <div id="app">
+      <div id="loading">
+        <h1>lowERP 加载中...</h1>
+        <p>如果长时间停留在此页面，请按 F12 打开控制台查看报错。</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
