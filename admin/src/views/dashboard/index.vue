@@ -22,10 +22,15 @@
               <el-menu-item index="1-3" @click="showEntity('customer')">客户</el-menu-item>
               <el-menu-item index="1-4" @click="showEntity('warehouse')">仓库</el-menu-item>
             </el-sub-menu>
-            <el-menu-item index="2" @click="showEntityDesigner">
-              <el-icon><Setting /></el-icon>
-              <span>实体设计器</span>
-            </el-menu-item>
+            <el-sub-menu index="2">
+              <template #title>
+                <el-icon><Setting /></el-icon>
+                <span>低代码设计器</span>
+              </template>
+              <el-menu-item index="2-1" @click="$router.push('/designer/entity')">实体设计器</el-menu-item>
+              <el-menu-item index="2-2" @click="$router.push('/designer/page')">页面设计器</el-menu-item>
+              <el-menu-item index="2-3" @click="$router.push('/designer/workflow')">流程设计器</el-menu-item>
+            </el-sub-menu>
           </el-menu>
         </el-aside>
         

@@ -10,6 +10,24 @@ const routes = [
     path: '/',
     name: 'Dashboard',
     component: () => import('../views/dashboard/index.vue')
+  },
+  {
+    path: '/designer/entity',
+    name: 'EntityDesigner',
+    component: () => import('../views/entity-designer/index.vue'),
+    meta: { title: '实体设计器' }
+  },
+  {
+    path: '/designer/page',
+    name: 'PageDesigner',
+    component: () => import('../views/page-designer/index.vue'),
+    meta: { title: '页面设计器' }
+  },
+  {
+    path: '/designer/workflow',
+    name: 'WorkflowDesigner',
+    component: () => import('../views/workflow-designer/index.vue'),
+    meta: { title: '流程设计器' }
   }
 ];
 

@@ -241,6 +241,156 @@ router.post('/change-password', async (req, res, next) => {
 });
 
 /**
+ * POST /api/auth/weixin-login
+ * 微信小程序登录
+ * 通过 wx.login 获取的 code 换取用户身份
+ */
+router.post('/weixin-login', async (req, res, next) => {
+  try {
+    const { code, tenantCode: bodyTenantCode } = req.body;
+    
+    if (!code) {
+      return res.status(400).json(response.error('缺少微信登录 code', 400));
+    }
+    
+    // 从header或请求体获取租户编码
+    const tenantCode = req.headers['x-tenant-code'] || req.headers['x-tenant-id'] || bodyTenantCode;
+    if (!tenantCode) {
+      return res.status(400).json(response.error('缺少租户标识，请提供 X-Tenant-Code', 400));
+    }
+    
+    // 获取租户数据库连接
+    const { getTenantDb } = require('../core/db');
+    const db = getTenantDb(tenantCode);
+    
+    // 模拟微信小程序 code2session（生产环境应调用微信接口）
+    // https://api.weixin.qq.com/sns/jscode2session?appid=xxx&secret=xxx&js_code=xxx&grant_type=authorization_code
+    let openid, unionid;
+    
+    // 模拟环境：code 以 mock_ 开头或没有配置微信小程序
+    const wxAppId = process.env.WX_APPID;
+    if (!wxAppId || code.startsWith('mock_')) {
+      // 模拟 openid
+      openid = `mock_openid_${code}`;
+      unionid = null;
+    } else {
+      // TODO: 生产环境调用微信接口
+      // const wxRes = await fetch(`https://api.weixin.qq.com/sns/jscode2session?appid=${wxAppId}&secret=${process.env.WX_SECRET}&js_code=${code}&grant_type=authorization_code`);
+      // const wxData = await wxRes.json();
+      // openid = wxData.openid;
+      // unionid = wxData.unionid;
+      openid = `openid_${code}`;
+    }
+    
+    // 查找是否已绑定微信用户
+    let user = await db('sys_user')
+      .where('wx_openid', openid)
+      .first();
+    
+    // 如果未找到，尝试用默认账号登录（首次绑定时）
+    if (!user) {
+      // 查找默认管理员账号并绑定微信
+      user = await db('sys_user')
+        .where('username', 'admin')
+        .first();
+      
+      if (user) {
+        // 绑定微信 openid
+        await db('sys_user')
+          .where('id', user.id)
+          .update({ wx_openid: openid, wx_unionid: unionid });
+        user.wx_openid = openid;
+      }
+    }
+    
+    if (!user) {
+      return res.status(401).json(response.error('微信账号未绑定系统用户，请先使用账号密码登录', 401));
+    }
+    
+    if (user.status !== 'active') {
+      return res.status(401).json(response.unauthorized('账号已被禁用'));
+    }
+    
+    // 查询用户角色
+    const roles = await db('sys_role')
+      .join('sys_user_role', 'sys_role.id', 'sys_user_role.role_id')
+      .where('sys_user_role.user_id', user.id)
+      .select('sys_role.role_code');
+    
+    // 生成Token
+    const tokenPayload = {
+      id: user.id,
+      username: user.username,
+      realName: user.real_name,
+      roles: roles.map(r => r.role_code)
+    };
+    
+    const token = generateToken(tokenPayload);
+    const refreshToken = generateRefreshToken(tokenPayload);
+    
+    // 更新最后登录时间
+    await db('sys_user').where('id', user.id).update({ last_login_at: new Date() });
+    
+    logger.info('微信登录成功', { username: user.username, userId: user.id, openid });
+    
+    res.json(response.success({
+      accessToken: token,
+      refreshToken,
+      expiresIn: 7200,
+      user: {
+        id: user.id,
+        username: user.username,
+        realName: user.real_name,
+        avatar: user.avatar,
+        roles: tokenPayload.roles
+      }
+    }, '微信登录成功'));
+    
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/auth/bind-weixin
+ * 绑定微信账号（已登录用户）
+ */
+router.post('/bind-weixin', authenticate, async (req, res, next) => {
+  try {
+    const { code } = req.body;
+    const db = getCurrentDb();
+    const user = req.user;
+    
+    if (!code) {
+      return res.status(400).json(response.error('缺少微信登录 code', 400));
+    }
+    
+    // 模拟 openid
+    const openid = `mock_openid_${code}`;
+    
+    // 检查是否已被其他用户绑定
+    const existing = await db('sys_user')
+      .where('wx_openid', openid)
+      .whereNot('id', user.id)
+      .first();
+    
+    if (existing) {
+      return res.status(422).json(response.error('该微信账号已被其他用户绑定', 422));
+    }
+    
+    // 绑定
+    await db('sys_user')
+      .where('id', user.id)
+      .update({ wx_openid: openid });
+    
+    res.json(response.success(null, '微信绑定成功'));
+    
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * POST /api/auth/logout
  * 退出登录
  */

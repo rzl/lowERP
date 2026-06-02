@@ -43,6 +43,7 @@
           </view>
         </view>
         <view class="item-actions">
+          <text v-if="showShare" class="action-btn share" @click.stop="handleShare(item)">分享</text>
           <text v-if="showEdit" class="action-btn edit" @click.stop="handleEdit(item)">编辑</text>
           <text v-if="showDelete" class="action-btn delete" @click.stop="handleDelete(item)">删除</text>
         </view>
@@ -67,6 +68,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
 import { STATUS_COLORS } from '../../utils/constants';
+import { platformShare } from '../../utils/platform';
 
 const props = defineProps({
   columns: { type: Array, default: () => [] },
@@ -77,6 +79,7 @@ const props = defineProps({
   showAdd: { type: Boolean, default: true },
   showEdit: { type: Boolean, default: true },
   showDelete: { type: Boolean, default: true },
+  showShare: { type: Boolean, default: false },
   titleField: { type: String, default: '' }
 });
 
@@ -179,6 +182,20 @@ function handleDelete(item) {
       }
     }
   });
+}
+
+function handleShare(item) {
+  const shareData = platformShare({
+    title: getItemTitle(item),
+    path: `/pages/detail/detail?id=${item.id}&entity=${item.entity_name || ''}`
+  });
+  // #ifdef MP-WEIXIN
+  uni.showShareMenu({ withShareTicket: true });
+  // #endif
+  // #ifndef MP-WEIXIN
+  uni.showToast({ title: '分享功能仅在小程序中可用', icon: 'none' });
+  // #endif
+  emit('share', item, shareData);
 }
 </script>
 
@@ -296,6 +313,11 @@ function handleDelete(item) {
 .action-btn.delete {
   color: #e43d33;
   background: #ffe6e6;
+}
+
+.action-btn.share {
+  color: #07c160;
+  background: #e6f7ef;
 }
 
 .loading-more, .no-more {

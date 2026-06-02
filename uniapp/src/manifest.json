@@ -26,11 +26,27 @@
   },
   "quickapp": {},
   "mp-weixin": {
-    "appid": "",
+    "appid": "__UNI__LOWERP001",
     "setting": {
-      "urlCheck": false
+      "urlCheck": false,
+      "es6": true,
+      "enhance": true,
+      "postcss": true,
+      "preloadBackgroundData": false,
+      "minified": true,
+      "newFeature": true,
+      "coverView": true,
+      "nodeModules": false,
+      "autoAudits": false,
+      "showShadowRootInWkWebview": true,
+      "uglifyFileName": false
     },
-    "usingComponents": true
+    "usingComponents": true,
+    "permission": {
+      "scope.camera": {
+        "desc": "用于扫码识别商品条码"
+      }
+    }
   },
   "mp-alipay": {
     "usingComponents": true

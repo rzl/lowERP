@@ -15,15 +15,24 @@
           </text>
           
           <!-- 输入框 -->
-          <input 
-            v-if="['string','phone','email','barcode'].includes(field.type)"
-            v-model="formData[field.name]"
-            class="form-input"
-            :type="inputType(field.type)"
-            :placeholder="field.placeholder || `请输入${field.label}`"
-            :disabled="isDisabled || field.disabled"
-            @blur="validateField(field)"
-          />
+          <view v-if="['string','phone','email','barcode'].includes(field.type)" class="input-with-action">
+            <input 
+              v-model="formData[field.name]"
+              class="form-input"
+              :type="inputType(field.type)"
+              :placeholder="field.placeholder || `请输入${field.label}`"
+              :disabled="isDisabled || field.disabled"
+              @blur="validateField(field)"
+            />
+            <!-- 条码字段扫码按钮（小程序） -->
+            <!-- #ifdef MP-WEIXIN -->
+            <text 
+              v-if="field.type === 'barcode' && !isDisabled" 
+              class="scan-btn"
+              @click="handleScan(field)"
+            >扫码</text>
+            <!-- #endif -->
+          </view>
           
           <!-- 数字输入 -->
           <input 
@@ -128,6 +137,7 @@
 
 <script setup>
 import { ref, watch, computed } from 'vue';
+import { platformChooseImage, platformScan, isWeixin } from '../../utils/platform';
 
 const props = defineProps({
   fields: { type: Array, default: () => [] },
@@ -213,14 +223,29 @@ function handleReferenceClick(field) {
   uni.showToast({ title: '关联选择待实现', icon: 'none' });
 }
 
-function chooseImage(field) {
-  uni.chooseImage({
-    count: 1,
-    success: (res) => {
-      formData.value[field.name] = res.tempFilePaths[0];
-      emit('field-change', field.name, res.tempFilePaths[0]);
+async function chooseImage(field) {
+  try {
+    const paths = await platformChooseImage({ count: 1 });
+    if (paths && paths.length > 0) {
+      formData.value[field.name] = paths[0];
+      emit('field-change', field.name, paths[0]);
     }
-  });
+  } catch (err) {
+    console.error('选择图片失败', err);
+    uni.showToast({ title: '选择图片失败', icon: 'none' });
+  }
+}
+
+// 条码扫码
+async function handleScan(field) {
+  try {
+    const result = await platformScan();
+    formData.value[field.name] = result;
+    emit('field-change', field.name, result);
+  } catch (err) {
+    console.error('扫码失败', err);
+    uni.showToast({ title: err.message || '扫码失败', icon: 'none' });
+  }
 }
 
 function removeImage(field) {
@@ -385,6 +410,25 @@ function handleCancel() {
   border-radius: 4px;
   font-size: 15px;
   border: 1px solid #ddd;
+}
+
+.input-with-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.input-with-action .form-input {
+  flex: 1;
+}
+
+.scan-btn {
+  padding: 6px 12px;
+  background: #07c160;
+  color: #fff;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .image-uploader {

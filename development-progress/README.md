@@ -2,65 +2,79 @@
 
 > 用于意外中断开发时快速恢复上下文。
 
-## 当前阶段：Phase 1 - 平台核心（已完成）
+## 当前阶段：Phase 2 - 业务模块配置（已完成）
 
 ## 总体进度
 
 | 阶段 | 状态 | 进度 |
 |------|------|------|
 | Phase 1: 平台核心 | 🟢 已完成 | 100% |
-| Phase 2: 业务模块 | ⚪ 未开始 | 0% |
+| Phase 2: 业务模块 | 🟢 已完成 | 100% |
 | Phase 3: 多端适配与设计器 | ⚪ 未开始 | 0% |
 | Phase 4: 完善与部署 | ⚪ 未开始 | 0% |
 
-## Phase 1 完成内容
+## Phase 2 完成内容
 
-### 后端（server/）
+### 业务模块配置（server/seeds/phase2-business-modules.js）
 
-| # | 任务 | 状态 | 关联文件 |
-|---|------|------|----------|
-| 1.1 | 搭建Express项目骨架 | ✅ | `server/package.json`, `server/app.js` |
-| 1.2 | 配置Knex + SQLite连接管理 | ✅ | `server/core/db.js`, `server/config/` |
-| 1.3 | 实现多租户数据库隔离 | ✅ | `server/core/db.js` |
-| 1.4 | 实现请求上下文（cls-hooked） | ✅ | `server/core/context.js` |
-| 1.5 | 编写数据库迁移脚本 | ✅ | `server/migrations/` |
-| 1.6 | 实现JWT认证中间件 | ✅ | `server/middleware/auth.js` |
-| 1.7 | 实现核心中间件 | ✅ | `server/middleware/tenant-resolver.js`, `error-handler.js`, `rbac.js` |
-| 1.8 | 实现基础路由 | ✅ | `server/routes/` |
-| 1.9 | 实现EntityManager（通用CRUD） | ✅ | `server/core/entity-manager.js` |
-| 1.10 | 实现元数据缓存机制 | ✅ | `server/core/metadata-cache.js` |
-| 1.11 | 实现数据校验引擎 | ✅ | `server/core/entity-manager.js` |
-| 1.12 | 实现编码自动生成（Sequence） | ✅ | `server/core/sequence.js` |
-| 1.13 | 实现工作流引擎 | ✅ | `server/core/workflow-engine.js` |
-| 1.14 | 编写默认实体种子数据 | ✅ | `server/seeds/default-entities.js` |
-| 1.15 | 全链路验证（商品资料CRUD） | ✅ | 测试通过 |
+| 模块 | 实体数量 | 字段数量 | 核心功能 |
+|------|---------|---------|---------|
+| **采购管理** | 3 | 28 | 采购订单审批 → 采购入库 → 库存自动增加 |
+| **销售管理** | 3 | 28 | 销售订单审批 → 销售出库 → 库存自动扣减 |
+| **库存管理** | 5 | 43 | 库存台账、出入库、调拨、盘点 |
+| **财务管理** | 3 | 23 | 账户管理、收款付款、余额自动更新 |
+| **合计** | **14** | **122** | 完整进销存+财务闭环 |
 
-### 前端 - uni-app（uniapp/）
+### 脚本引擎集成（server/core/entity-manager.js）
 
-| # | 任务 | 状态 | 关联文件 |
-|---|------|------|----------|
-| 2.1 | 搭建uni-app项目（Vue3 + Vite） | ✅ | `uniapp/package.json`, `vite.config.js` |
-| 2.2 | 实现HTTP请求封装 | ✅ | `uniapp/src/api/request.js` |
-| 2.3 | 实现API层（auth/entity/metadata） | ✅ | `uniapp/src/api/` |
-| 2.4 | 实现Pinia状态管理 | ✅ | `uniapp/src/store/user.js`, `store/metadata.js` |
-| 2.5 | 实现DynamicForm动态表单渲染器 | ✅ | `uniapp/src/components/lc-form/DynamicForm.vue` |
-| 2.6 | 实现DataList动态列表渲染器 | ✅ | `uniapp/src/components/lc-list/DataList.vue` |
-| 2.7 | 实现登录页 | ✅ | `uniapp/src/pages/login/login.vue` |
-| 2.8 | 实现首页/工作台 | ✅ | `uniapp/src/pages/index/index.vue` |
-| 2.9 | 实现通用实体列表页 | ✅ | `uniapp/src/pages/entity-list/entity-list.vue` |
-| 2.10 | 实现通用实体表单页 | ✅ | `uniapp/src/pages/entity-form/entity-form.vue` |
-| 2.11 | 实现通用实体详情页 | ✅ | `uniapp/src/pages/entity-detail/entity-detail.vue` |
-| 2.12 | 实现个人中心页 | ✅ | `uniapp/src/pages/profile/profile.vue` |
+在 EntityManager 的 `create` / `update` / `delete` 方法中增加了脚本触发点：
 
-### 前端 - Vue3 Admin（admin/）
+| 触发时机 | 执行点 |
+|----------|--------|
+| `before_insert` | 插入前校验（如库存充足性检查） |
+| `after_insert` | 插入后联动（如入库后自动增库存） |
+| `before_update` | 更新前校验 |
+| `after_update` | 更新后联动（如确认收款后更新余额） |
 
-| # | 任务 | 状态 | 关联文件 |
-|---|------|------|----------|
-| 3.1 | 搭建Vue3 Admin项目 | ✅ | `admin/package.json`, `vite.config.js` |
-| 3.2 | 集成Element Plus | ✅ | `admin/src/main.js` |
-| 3.3 | 实现登录页 | ✅ | `admin/src/views/login/index.vue` |
-| 3.4 | 实现仪表盘（数据统计+实体管理） | ✅ | `admin/src/views/dashboard/index.vue` |
-| 3.5 | 实现实体CRUD操作（表格+表单弹窗） | ✅ | `admin/src/views/dashboard/index.vue` |
+### 已实现的业务脚本
+
+| 脚本编码 | 触发实体 | 触发时机 | 功能 |
+|----------|---------|---------|------|
+| `purchase_in_add_stock` | purchase_in | after_insert | 采购入库后自动增加库存台账 |
+| `sale_out_deduct_stock` | sale_out | after_insert | 销售出库后自动扣减库存台账 |
+| `stock_out_validate` | sale_out | before_insert | 出库前校验库存是否充足 |
+| `receipt_update_balance` | receipt | after_update | 收款确认后更新账户余额 |
+
+### 审批流程
+
+| 流程编码 | 适用实体 | 节点 |
+|----------|---------|------|
+| `purchase_approval` | purchase_order | 草稿 → 待审核 → 已通过/已驳回 |
+| `sale_approval` | sale_order | 草稿 → 待审核 → 已通过/已驳回 |
+
+## 全链路业务验证记录
+
+```bash
+# 1. 采购入库 50台 iPhone → 仓库4
+POST /api/entity/purchase_in
+  → 库存台账自动生成: 仓库4 iPhone 50台
+
+# 2. 销售出库 20台 iPhone ← 仓库4
+POST /api/entity/sale_out
+  → 库存台账自动更新: 仓库4 iPhone 30台 (50-20)
+
+# 3. 创建现金账户（余额10000）
+POST /api/entity/account
+  → current_balance: 10000
+
+# 4. 创建收款单5000元（草稿）
+POST /api/entity/receipt
+  → status: draft, 账户余额不变
+
+# 5. 确认收款单
+PATCH /api/entity/receipt/13 {status: "confirmed"}
+  → 账户余额自动更新: 15000 (10000+5000)
+```
 
 ## 运行中的服务
 
@@ -69,50 +83,6 @@
 | 后端API | http://localhost:3108 | 🟢 运行中 |
 | uni-app H5 | http://localhost:5175 | 🟢 运行中 |
 | Vue3 Admin | http://localhost:5174 | 🟢 运行中 |
-
-## 已验证的API接口
-
-| 接口 | 方法 | 状态 |
-|------|------|------|
-| `/api/health` | GET | ✅ |
-| `/api/auth/login` | POST | ✅ |
-| `/api/auth/me` | GET | ✅ |
-| `/api/auth/refresh` | POST | ✅ |
-| `/api/entity/:entityName` | GET/POST | ✅ 列表/创建 |
-| `/api/entity/:entityName/:id` | GET/PATCH/DELETE | ✅ 详情/更新/删除 |
-| `/api/metadata/entities` | GET | ✅ |
-| `/api/metadata/entity/:name` | GET | ✅ |
-| `/api/metadata/menu` | GET | ✅ |
-| `/api/admin/tenant` | GET/POST | ✅ |
-
-## 全链路验证记录
-
-```bash
-# 1. 登录获取Token
-curl -X POST http://localhost:3108/api/auth/login \
-  -H "X-Tenant-Code: default" \
-  -d '{"username":"admin","password":"admin123"}'
-# → {"code":200,"data":{"token":"eyJ...","user":{"id":1,...}}}
-
-# 2. 获取实体元数据
-curl http://localhost:3108/api/metadata/entity/product \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Tenant-Code: default"
-# → {"code":200,"data":{"entity_name":"product","fields":[...]}}
-
-# 3. 创建商品
-curl -X POST http://localhost:3108/api/entity/product \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Tenant-Code: default" \
-  -d '{"product_code":"SP000002","product_name":"MacBook Pro",...}'
-# → {"code":200,"message":"创建成功","data":{"id":2,...}}
-
-# 4. 查询列表
-curl "http://localhost:3108/api/entity/product?page=1&pageSize=10" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Tenant-Code: default"
-# → {"code":200,"data":{"list":[...],"pagination":{...}}}
-```
 
 ## 环境信息
 
@@ -130,39 +100,28 @@ curl "http://localhost:3108/api/entity/product?page=1&pageSize=10" \
 
 ```
 lowERP/
-├── docs/                       # 设计方案文档
-│   ├── 01-总体架构设计.md
-│   ├── 02-数据库设计.md
-│   ├── 03-低代码引擎设计.md
-│   ├── 04-后端API设计.md
-│   ├── 05-前端架构设计.md
-│   ├── 06-业务模块设计.md
-│   └── 07-部署与开发计划.md
+├── docs/                       # 7份完整设计文档
 ├── development-progress/       # 开发进度跟踪
-│   └── README.md
 ├── server/                     # 后端服务
 │   ├── app.js
-│   ├── package.json
-│   ├── config/
 │   ├── core/                   # 低代码引擎核心
-│   ├── middleware/
-│   ├── routes/
-│   ├── migrations/
-│   └── seeds/
-├── uniapp/                     # uni-app业务端（H5+小程序）
-│   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── store/
-│   │   └── utils/
-│   └── package.json
+│   │   ├── entity-manager.js   # 通用CRUD + 脚本触发
+│   │   ├── workflow-engine.js  # 审批流程引擎
+│   │   ├── sequence.js         # 编码自动生成
+│   │   └── ...
+│   ├── seeds/
+│   │   ├── default-entities.js      # Phase 1: 基础数据模块
+│   │   └── phase2-business-modules.js # Phase 2: 业务模块
+│   └── ...
+├── uniapp/                     # uni-app业务端
 └── admin/                      # Vue3 Admin管理后台
-    ├── src/
-    │   ├── views/
-    │   ├── router/
-    │   └── store/
-    └── package.json
+```
+
+## Git提交记录
+
+```
+e4400e8 feat: Phase 2 业务模块配置完成
+6e02280 feat: 初始化低代码ERP项目 - Phase 1完成
 ```
 
 ## 关键配置
@@ -190,12 +149,13 @@ cd admin && npm run dev
 
 1. **终端中文乱码**：Windows bash终端中JSON响应的中文显示为乱码，但数据存储正常
 2. **SQLite WAL模式**：尚未开启，大数据量并发时可能有锁竞争
-3. **脚本引擎**：vm2集成尚未完成（Phase 2实现）
-4. **流程引擎前端**：审批UI尚未开发
-5. **报表引擎**：后端接口和前端图表组件尚未开发
+3. **脚本引擎安全**：当前使用 `new Function` 执行脚本，生产环境应替换为 vm2
+4. **子表编辑**：采购/销售单据的明细(items)目前用JSON存储，前端无专门的子表编辑组件
+5. **流程引擎前端**：审批待办列表UI尚未开发
+6. **报表引擎**：后端接口和前端图表组件尚未开发
 
 ## 上次开发中断点
 
-- Phase 1 已完成，所有基础框架搭建完毕
-- 三个服务同时运行，前后端链路已打通
-- 下一步：Phase 2 业务模块配置（进销存核心模块）
+- Phase 1 和 Phase 2 均已完成
+- 进销存+财务核心业务流程已打通
+- 下一步：Phase 3 多端适配与设计器 或 Phase 4 完善与部署
