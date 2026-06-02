@@ -59,8 +59,8 @@ export function deletePage(id) {
   return del(`/api/admin/designer/pages/${id}`);
 }
 
-export function publishPage(id) {
-  return post(`/api/admin/designer/pages/${id}/publish`);
+export function publishPage(id, options = {}) {
+  return post(`/api/admin/designer/pages/${id}/publish`, options);
 }
 
 // ========== 工作流设计器 ==========
@@ -86,4 +86,21 @@ export function deleteWorkflow(id) {
 
 export function publishWorkflow(id) {
   return post(`/api/admin/designer/workflows/${id}/publish`);
+}
+
+// ========== 菜单管理 ==========
+export function getMenus() {
+  return get('/api/admin/designer/menus');
+}
+
+export function createMenu(data) {
+  return post('/api/admin/designer/menus', data);
+}
+
+export function updateMenu(id, data) {
+  return put(`/api/admin/designer/menus/${id}`, data);
+}
+
+export function deleteMenu(id) {
+  return del(`/api/admin/designer/menus/${id}`);
 }

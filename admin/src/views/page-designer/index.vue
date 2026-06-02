@@ -206,6 +206,28 @@
         <el-button type="primary" @click="createPage">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- 发布页面对话框 -->
+    <el-dialog v-model="showPublishDialog" title="发布页面" width="500px">
+      <el-form :model="publishOptions" label-width="120px">
+        <el-form-item label="自动生成菜单">
+          <el-switch v-model="publishOptions.autoCreateMenu" />
+        </el-form-item>
+        <el-form-item label="父菜单" v-if="publishOptions.autoCreateMenu">
+          <el-select v-model="publishOptions.parentMenuId" style="width: 100%" clearable>
+            <el-option label="根菜单" :value="0" />
+            <el-option v-for="m in menuTree" :key="m.id" :label="m.name" :value="m.id" />
+          </el-select>
+        </el-form-item>
+        <el-alert v-if="publishOptions.autoCreateMenu" type="info" :closable="false" show-icon>
+          发布后将自动在选中的父菜单下创建 "{{ currentPage?.page_name }}" 菜单项
+        </el-alert>
+      </el-form>
+      <template #footer>
+        <el-button @click="showPublishDialog = false">取消</el-button>
+        <el-button type="success" @click="confirmPublish">确认发布</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -215,9 +237,9 @@ import { Document, Plus, Refresh, ArrowLeft } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   getPages, getPage, createPage as apiCreatePage,
-  updatePage, deletePage as apiDeletePage, publishPage
+  updatePage, deletePage as apiDeletePage, publishPage,
+  getMenus
 } from '../../api/designer';
-import { getEntities } from '../../api/designer';
 
 const pages = ref([]);
 const entities = ref([]);
@@ -229,6 +251,9 @@ const newPage = ref({ page_code: '', page_name: '', page_type: 'list', entity_na
 const listConfig = ref({ showSearch: true, pageSize: 20, columns: [] });
 const pageFields = ref([]);
 const pageJson = ref('');
+const showPublishDialog = ref(false);
+const menuTree = ref([]);
+const publishOptions = ref({ autoCreateMenu: true, parentMenuId: 0 });
 
 // 画布组件
 const canvasComponents = ref([]);
@@ -424,7 +449,32 @@ async function handleDeletePage(page) {
 
 async function handlePublish() {
   try {
-    await publishPage(currentPage.value.id);
+    const menus = await getMenus();
+    menuTree.value = flattenMenus(menus);
+    showPublishDialog.value = true;
+  } catch (err) {
+    ElMessage.error('加载菜单失败: ' + err.message);
+  }
+}
+
+function flattenMenus(tree, level = 0) {
+  const result = [];
+  for (const item of tree) {
+    result.push({ id: item.id, name: '  '.repeat(level) + item.menu_name });
+    if (item.children?.length) {
+      result.push(...flattenMenus(item.children, level + 1));
+    }
+  }
+  return result;
+}
+
+async function confirmPublish() {
+  try {
+    await publishPage(currentPage.value.id, {
+      autoCreateMenu: publishOptions.value.autoCreateMenu,
+      parentMenuId: publishOptions.value.parentMenuId
+    });
+    showPublishDialog.value = false;
     ElMessage.success('页面发布成功');
   } catch (err) {
     ElMessage.error('发布失败: ' + err.message);

@@ -11,25 +11,16 @@
       
       <el-container>
         <el-aside width="220px" class="sidebar">
-          <el-menu default-active="1" class="el-menu-vertical">
-            <el-sub-menu index="1">
-              <template #title>
-                <el-icon><Document /></el-icon>
-                <span>基础数据</span>
-              </template>
-              <el-menu-item index="1-1" @click="showEntity('product')">商品资料</el-menu-item>
-              <el-menu-item index="1-2" @click="showEntity('supplier')">供应商</el-menu-item>
-              <el-menu-item index="1-3" @click="showEntity('customer')">客户</el-menu-item>
-              <el-menu-item index="1-4" @click="showEntity('warehouse')">仓库</el-menu-item>
-            </el-sub-menu>
-            <el-sub-menu index="2">
+          <el-menu :default-active="String(activeMenuId)" class="el-menu-vertical">
+            <menu-tree :menus="menus" @select="handleMenuSelect" />
+            <el-sub-menu index="designer">
               <template #title>
                 <el-icon><Setting /></el-icon>
                 <span>低代码设计器</span>
               </template>
-              <el-menu-item index="2-1" @click="$router.push('/designer/entity')">实体设计器</el-menu-item>
-              <el-menu-item index="2-2" @click="$router.push('/designer/page')">页面设计器</el-menu-item>
-              <el-menu-item index="2-3" @click="$router.push('/designer/workflow')">流程设计器</el-menu-item>
+              <el-menu-item index="d-1" @click="$router.push('/designer/entity')">实体设计器</el-menu-item>
+              <el-menu-item index="d-2" @click="$router.push('/designer/page')">页面设计器</el-menu-item>
+              <el-menu-item index="d-3" @click="$router.push('/designer/workflow')">流程设计器</el-menu-item>
             </el-sub-menu>
           </el-menu>
         </el-aside>
@@ -137,6 +128,7 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import axios from 'axios';
 import { Document, Setting } from '@element-plus/icons-vue';
+import MenuTree from '../../components/MenuTree.vue';
 
 const router = useRouter();
 const token = localStorage.getItem('token');
@@ -164,6 +156,8 @@ const tableLoading = ref(false);
 const page = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
+const menus = ref([]);
+const activeMenuId = ref(0);
 
 const dialogVisible = ref(false);
 const dialogTitle = ref('');
@@ -175,6 +169,7 @@ const formFields = ref([]);
 onMounted(() => {
   loadUserInfo();
   loadStats();
+  loadMenus();
 });
 
 async function loadUserInfo() {
@@ -183,6 +178,33 @@ async function loadUserInfo() {
     userInfo.value = res.data.data;
   } catch (err) {
     console.error('获取用户信息失败', err);
+  }
+}
+
+async function loadMenus() {
+  try {
+    const res = await axiosInstance.get('/metadata/menu');
+    menus.value = res.data.data || [];
+  } catch (err) {
+    console.error('加载菜单失败', err);
+  }
+}
+
+function handleMenuSelect(item) {
+  activeMenuId.value = item.id;
+  if (item.page_code) {
+    // 如果菜单关联了页面，尝试加载对应的实体
+    // 目前简化为：根据 page_code 提取实体名并加载
+    const entityMap = {
+      product_list: 'product',
+      supplier_list: 'supplier',
+      customer_list: 'customer',
+      warehouse_list: 'warehouse'
+    };
+    const entityName = entityMap[item.page_code];
+    if (entityName) {
+      showEntity(entityName);
+    }
   }
 }
 

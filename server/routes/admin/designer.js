@@ -493,23 +493,60 @@ router.delete('/pages/:id', async (req, res, next) => {
 
 /**
  * POST /api/admin/designer/pages/:id/publish
- * 发布页面（刷新缓存）
+ * 发布页面（刷新缓存），可选自动生成菜单
  */
 router.post('/pages/:id/publish', async (req, res, next) => {
   try {
     const { id } = req.params;
     const db = getCurrentDb();
     const tenantCode = req.headers['x-tenant-code'] || 'default';
+    const { autoCreateMenu = false, parentMenuId = 0 } = req.body;
     
     const page = await db('sys_page').where('id', id).first();
     if (!page) {
       return res.status(404).json(response.notFound('页面不存在'));
     }
     
+    // 自动生成菜单项
+    if (autoCreateMenu) {
+      const existingMenu = await db('sys_menu')
+        .where('page_code', page.page_code)
+        .first();
+      
+      if (existingMenu) {
+        // 更新现有菜单
+        await db('sys_menu').where('id', existingMenu.id).update({
+          menu_name: page.page_name,
+          menu_code: page.page_code,
+          parent_id: parentMenuId || existingMenu.parent_id,
+          updated_at: new Date()
+        });
+      } else {
+        // 获取同级最大排序号
+        const maxSort = await db('sys_menu')
+          .where('parent_id', parentMenuId || 0)
+          .max('sort_order as max')
+          .first();
+        
+        // 创建新菜单
+        await db('sys_menu').insert({
+          parent_id: parentMenuId || 0,
+          menu_name: page.page_name,
+          menu_code: page.page_code,
+          menu_type: 'page',
+          page_code: page.page_code,
+          icon: 'Document',
+          sort_order: (maxSort.max || 0) + 1,
+          is_visible: true,
+          is_system: false
+        });
+      }
+    }
+    
     metadataCache.invalidate(tenantCode);
     await metadataCache.loadTenantMetadata(tenantCode);
     
-    logger.info('发布页面', { pageId: id, tenantCode, userId: req.user.id });
+    logger.info('发布页面', { pageId: id, tenantCode, autoCreateMenu, userId: req.user.id });
     res.json(response.success(null, '页面发布成功'));
   } catch (err) {
     next(err);
@@ -688,6 +725,138 @@ router.post('/workflows/:id/publish', async (req, res, next) => {
     
     logger.info('发布工作流', { workflowId: id, tenantCode, userId: req.user.id });
     res.json(response.success(null, '工作流发布成功'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==================== 菜单管理 ====================
+
+/**
+ * GET /api/admin/designer/menus
+ * 获取菜单树
+ */
+router.get('/menus', async (req, res, next) => {
+  try {
+    const db = getCurrentDb();
+    const menus = await db('sys_menu')
+      .orderBy('sort_order', 'asc')
+      .select('*');
+    
+    // 构建树形结构
+    const buildTree = (items, parentId = 0) => {
+      return items
+        .filter(item => item.parent_id === parentId)
+        .map(item => ({
+          ...item,
+          children: buildTree(items, item.id)
+        }));
+    };
+    
+    res.json(response.success(buildTree(menus)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/admin/designer/menus
+ * 创建菜单
+ */
+router.post('/menus', async (req, res, next) => {
+  try {
+    const db = getCurrentDb();
+    const {
+      parent_id = 0, menu_name, menu_code, menu_type = 'page',
+      page_code, icon, sort_order, permission_code, is_visible = true
+    } = req.body;
+    
+    if (!menu_name || !menu_code) {
+      return res.status(422).json(response.validationError([
+        { field: 'menu_name', message: '菜单名称不能为空' },
+        { field: 'menu_code', message: '菜单编码不能为空' }
+      ]));
+    }
+    
+    const exists = await db('sys_menu').where('menu_code', menu_code).first();
+    if (exists) {
+      return res.status(422).json(response.error(`菜单编码 [${menu_code}] 已存在`, 422));
+    }
+    
+    const [id] = await db('sys_menu').insert({
+      parent_id, menu_name, menu_code, menu_type,
+      page_code, icon, sort_order, permission_code, is_visible
+    });
+    
+    logger.info('创建菜单', { menuCode: menu_code, userId: req.user.id });
+    res.json(response.success({ id, menu_code }, '菜单创建成功'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PUT /api/admin/designer/menus/:id
+ * 更新菜单
+ */
+router.put('/menus/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const db = getCurrentDb();
+    const menuId = Number(id);
+    
+    const menu = await db('sys_menu').where('id', menuId).first();
+    if (!menu) {
+      return res.status(404).json(response.notFound('菜单不存在'));
+    }
+    
+    const updates = {};
+    const allowedFields = [
+      'parent_id', 'menu_name', 'menu_code', 'menu_type',
+      'page_code', 'icon', 'sort_order', 'permission_code', 'is_visible'
+    ];
+    allowedFields.forEach(f => {
+      if (req.body[f] !== undefined) updates[f] = req.body[f];
+    });
+    
+    await db('sys_menu').where('id', menuId).update(updates);
+    
+    logger.info('更新菜单', { menuId, userId: req.user.id });
+    res.json(response.success(null, '菜单更新成功'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DELETE /api/admin/designer/menus/:id
+ * 删除菜单
+ */
+router.delete('/menus/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const db = getCurrentDb();
+    const menuId = Number(id);
+    
+    const menu = await db('sys_menu').where('id', menuId).first();
+    if (!menu) {
+      return res.status(404).json(response.notFound('菜单不存在'));
+    }
+    
+    if (menu.is_system) {
+      return res.status(403).json(response.error('系统菜单不允许删除', 403));
+    }
+    
+    // 检查是否有子菜单
+    const children = await db('sys_menu').where('parent_id', menuId).count('* as count').first();
+    if (children.count > 0) {
+      return res.status(422).json(response.error('该菜单下有子菜单，请先删除子菜单', 422));
+    }
+    
+    await db('sys_menu').where('id', menuId).del();
+    
+    logger.info('删除菜单', { menuId, userId: req.user.id });
+    res.json(response.success(null, '菜单删除成功'));
   } catch (err) {
     next(err);
   }
