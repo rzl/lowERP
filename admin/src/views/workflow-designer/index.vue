@@ -9,8 +9,17 @@
           <span>流程设计器</span>
         </div>
         <div class="actions">
+          <el-button type="primary" @click="showCreateDialog = true">
+            <el-icon><Plus /></el-icon>新建流程
+          </el-button>
           <el-button type="primary" @click="saveWorkflow">
             <el-icon><Check /></el-icon>保存流程
+          </el-button>
+          <el-button type="success" @click="handlePublish">
+            <el-icon><Refresh /></el-icon>发布
+          </el-button>
+          <el-button @click="refresh">
+            <el-icon><Refresh /></el-icon>刷新
           </el-button>
         </div>
       </el-header>
@@ -25,13 +34,15 @@
               :key="wf.workflow_code"
               class="workflow-item"
               :class="{ active: currentWorkflow?.workflow_code === wf.workflow_code }"
-              @click="selectWorkflow(wf)"
             >
-              <el-icon><Connection /></el-icon>
-              <span class="workflow-name">{{ wf.workflow_name }}</span>
-              <el-tag size="small" :type="wf.is_enabled ? 'success' : 'info'" class="workflow-status">
-                {{ wf.is_enabled ? '启用' : '停用' }}
-              </el-tag>
+              <div class="workflow-item-main" @click="selectWorkflow(wf)">
+                <el-icon><Connection /></el-icon>
+                <span class="workflow-name">{{ wf.workflow_name }}</span>
+                <el-tag size="small" :type="wf.is_enabled ? 'success' : 'info'" class="workflow-status">
+                  {{ wf.is_enabled ? '启用' : '停用' }}
+                </el-tag>
+              </div>
+              <el-button link type="danger" size="small" @click.stop="handleDeleteWorkflow(wf)">删除</el-button>
             </div>
           </el-scrollbar>
         </el-aside>
@@ -143,30 +154,46 @@
         </el-main>
       </el-container>
     </el-container>
+
+    <!-- 新建流程对话框 -->
+    <el-dialog v-model="showCreateDialog" title="新建流程" width="500px">
+      <el-form :model="newWorkflow" label-width="100px">
+        <el-form-item label="流程编码" required>
+          <el-input v-model="newWorkflow.workflow_code" placeholder="如: purchase_approval" />
+        </el-form-item>
+        <el-form-item label="流程名称" required>
+          <el-input v-model="newWorkflow.workflow_name" placeholder="如: 采购审批流程" />
+        </el-form-item>
+        <el-form-item label="关联实体" required>
+          <el-input v-model="newWorkflow.entity_name" placeholder="如: purchase_order" />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="newWorkflow.description" type="textarea" :rows="3" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showCreateDialog = false">取消</el-button>
+        <el-button type="primary" @click="createWorkflow">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import axios from 'axios';
-import { Connection, ArrowLeft, Plus, Check } from '@element-plus/icons-vue';
-import { ElMessage } from 'element-plus';
-
-const token = localStorage.getItem('token');
-const tenantCode = localStorage.getItem('tenantCode') || 'default';
-
-const axiosInstance = axios.create({
-  baseURL: '/api',
-  headers: {
-    'Authorization': `Bearer ${token}`,
-    'X-Tenant-Code': tenantCode
-  }
-});
+import { Connection, ArrowLeft, Plus, Check, Refresh } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import {
+  getWorkflows, getWorkflow, createWorkflow as apiCreateWorkflow,
+  updateWorkflow, deleteWorkflow as apiDeleteWorkflow, publishWorkflow
+} from '../../api/designer';
 
 const workflows = ref([]);
 const currentWorkflow = ref(null);
 const flowNodes = ref([]);
 const flowTransitions = ref([]);
+const showCreateDialog = ref(false);
+const newWorkflow = ref({ workflow_code: '', workflow_name: '', entity_name: '', description: '' });
 
 onMounted(() => {
   refresh();
@@ -174,22 +201,33 @@ onMounted(() => {
 
 async function refresh() {
   try {
-    const res = await axiosInstance.get('/entity/sys_workflow?page=1&pageSize=100');
-    workflows.value = res.data.data.list;
+    workflows.value = await getWorkflows();
   } catch (err) {
-    console.error('加载流程失败', err);
+    ElMessage.error('加载流程失败: ' + err.message);
   }
 }
 
 async function selectWorkflow(wf) {
-  currentWorkflow.value = { ...wf };
   try {
-    const res = await axiosInstance.get(`/workflow/${wf.workflow_code}`);
-    const flowConfig = JSON.parse(res.data.data.flow_config || '{}');
-    flowNodes.value = flowConfig.nodes || [];
-    flowTransitions.value = flowConfig.transitions || [];
+    const data = await getWorkflow(wf.id);
+    currentWorkflow.value = { ...data };
+
+    const flowConfig = data.flow_config || {};
+    if (typeof flowConfig === 'string') {
+      try {
+        const parsed = JSON.parse(flowConfig);
+        flowNodes.value = parsed.nodes || [];
+        flowTransitions.value = parsed.transitions || [];
+      } catch {
+        flowNodes.value = [];
+        flowTransitions.value = [];
+      }
+    } else {
+      flowNodes.value = flowConfig.nodes || [];
+      flowTransitions.value = flowConfig.transitions || [];
+    }
   } catch (err) {
-    console.error('加载流程详情失败', err);
+    ElMessage.error('加载流程详情失败: ' + err.message);
     flowNodes.value = [];
     flowTransitions.value = [];
   }
@@ -201,7 +239,7 @@ function addNode() {
   while (ids.includes(newId)) {
     newId = 'node_' + (Math.floor(Math.random() * 1000));
   }
-  
+
   flowNodes.value.push({
     id: newId,
     name: '新节点',
@@ -230,23 +268,58 @@ function deleteTransition(index) {
 
 async function saveWorkflow() {
   if (!currentWorkflow.value) return;
-  
+
   try {
-    const flowConfig = JSON.stringify({
-      nodes: flowNodes.value,
-      transitions: flowTransitions.value
-    });
-    
-    await axiosInstance.patch(`/entity/sys_workflow/${currentWorkflow.value.id}`, {
+    await updateWorkflow(currentWorkflow.value.id, {
       workflow_name: currentWorkflow.value.workflow_name,
-      flow_config: flowConfig,
-      is_enabled: currentWorkflow.value.is_enabled ? 1 : 0
+      flow_config: { nodes: flowNodes.value, transitions: flowTransitions.value },
+      is_enabled: !!currentWorkflow.value.is_enabled
     });
-    
+
     ElMessage.success('流程保存成功');
     refresh();
   } catch (err) {
-    ElMessage.error('保存失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('保存失败: ' + err.message);
+  }
+}
+
+async function handlePublish() {
+  try {
+    await publishWorkflow(currentWorkflow.value.id);
+    ElMessage.success('流程发布成功');
+    refresh();
+  } catch (err) {
+    ElMessage.error('发布失败: ' + err.message);
+  }
+}
+
+async function createWorkflow() {
+  try {
+    await apiCreateWorkflow({
+      workflow_code: newWorkflow.value.workflow_code,
+      workflow_name: newWorkflow.value.workflow_name,
+      entity_name: newWorkflow.value.entity_name,
+      description: newWorkflow.value.description,
+      flow_config: { nodes: [], transitions: [] }
+    });
+    showCreateDialog.value = false;
+    newWorkflow.value = { workflow_code: '', workflow_name: '', entity_name: '', description: '' };
+    ElMessage.success('流程创建成功');
+    refresh();
+  } catch (err) {
+    ElMessage.error('创建失败: ' + err.message);
+  }
+}
+
+async function handleDeleteWorkflow(wf) {
+  try {
+    await ElMessageBox.confirm(`确定删除流程 "${wf.workflow_name}" 吗？`, '提示', { type: 'warning' });
+    await apiDeleteWorkflow(wf.id);
+    ElMessage.success('删除成功');
+    if (currentWorkflow.value?.id === wf.id) currentWorkflow.value = null;
+    refresh();
+  } catch (err) {
+    if (err !== 'cancel') ElMessage.error('删除失败: ' + err.message);
   }
 }
 </script>
@@ -294,9 +367,16 @@ async function saveWorkflow() {
   display: flex;
   align-items: center;
   padding: 10px 16px;
-  cursor: pointer;
-  gap: 8px;
   border-bottom: 1px solid #f5f5f5;
+  gap: 4px;
+}
+
+.workflow-item-main {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  cursor: pointer;
 }
 
 .workflow-item:hover {

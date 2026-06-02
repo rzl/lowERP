@@ -94,8 +94,8 @@ async function initPlatformDatabase() {
 
 // 租户解析中间件（排除不需要租户的路由）
 app.use((req, res, next) => {
-  // 健康检查、平台管理接口不需要租户解析
-  const noTenantPaths = ['/api/health', '/api/admin/'];
+  // 健康检查、平台管理接口不需要租户解析（设计器接口需要租户）
+  const noTenantPaths = ['/api/health', '/api/admin/tenant'];
   if (noTenantPaths.some(p => req.path.startsWith(p))) {
     return next();
   }

@@ -6,6 +6,7 @@ const entityRoutes = require('./entity');
 const metadataRoutes = require('./metadata');
 const workflowRoutes = require('./workflow');
 const tenantAdminRoutes = require('./admin/tenant');
+const designerRoutes = require('./admin/designer');
 
 const router = express.Router();
 
@@ -28,5 +29,8 @@ router.use('/workflow', workflowRoutes);
 
 // 平台管理（超管）
 router.use('/admin/tenant', tenantAdminRoutes);
+
+// 设计器接口（需要租户上下文）
+router.use('/admin/designer', designerRoutes);
 
 module.exports = router;

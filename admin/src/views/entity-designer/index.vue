@@ -52,6 +52,9 @@
                 <el-icon><Plus /></el-icon>添加字段
               </el-button>
               <el-button size="small" @click="saveAllFields">保存字段</el-button>
+              <el-button type="success" size="small" @click="handlePublish">
+                <el-icon><Refresh /></el-icon>发布
+              </el-button>
             </div>
             
             <el-table :data="fields" border stripe size="small" row-key="field_name">
@@ -179,20 +182,13 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue';
-import axios from 'axios';
 import { Document, Plus, Refresh, ArrowLeft, Search } from '@element-plus/icons-vue';
-import { ElMessage } from 'element-plus';
-
-const token = localStorage.getItem('token');
-const tenantCode = localStorage.getItem('tenantCode') || 'default';
-
-const axiosInstance = axios.create({
-  baseURL: '/api',
-  headers: {
-    'Authorization': `Bearer ${token}`,
-    'X-Tenant-Code': tenantCode
-  }
-});
+import { ElMessage, ElMessageBox } from 'element-plus';
+import {
+  getEntities, getEntity, createEntity as apiCreateEntity,
+  updateEntity, deleteEntity as apiDeleteEntity, publishEntity,
+  addField as apiAddField, updateField, deleteField as apiDeleteField
+} from '../../api/designer';
 
 const entities = ref([]);
 const currentEntity = ref(null);
@@ -200,6 +196,7 @@ const fields = ref([]);
 const searchKeyword = ref('');
 const showCreateDialog = ref(false);
 const showAddField = ref(false);
+const loading = ref(false);
 
 const newEntity = ref({ entity_name: '', display_name: '', description: '' });
 const newField = ref({ field_name: '', display_name: '', data_type: 'string', is_required: false, is_list_visible: true, is_form_visible: true });
@@ -223,8 +220,8 @@ const filteredEntities = computed(() => {
   if (!searchKeyword.value) return entities.value;
   const kw = searchKeyword.value.toLowerCase();
   return entities.value.filter(e => 
-    e.entity_name.toLowerCase().includes(kw) || 
-    e.display_name.toLowerCase().includes(kw)
+    e.entity_name?.toLowerCase().includes(kw) || 
+    e.display_name?.toLowerCase().includes(kw)
   );
 });
 
@@ -233,69 +230,73 @@ onMounted(() => {
 });
 
 async function refresh() {
+  loading.value = true;
   try {
-    const res = await axiosInstance.get('/metadata/entities');
-    entities.value = res.data.data;
+    entities.value = await getEntities();
   } catch (err) {
-    console.error('加载实体失败', err);
+    ElMessage.error('加载实体失败: ' + err.message);
+  } finally {
+    loading.value = false;
   }
 }
 
 async function selectEntity(entity) {
-  currentEntity.value = { ...entity };
+  loading.value = true;
   try {
-    const res = await axiosInstance.get(`/metadata/entity/${entity.entity_name}`);
-    fields.value = res.data.data.fields || [];
+    const data = await getEntity(entity.entity_name);
+    currentEntity.value = { ...data };
+    fields.value = data.fields || [];
   } catch (err) {
-    console.error('加载字段失败', err);
+    ElMessage.error('加载字段失败: ' + err.message);
+  } finally {
+    loading.value = false;
   }
 }
 
 async function saveEntity() {
   try {
-    await axiosInstance.patch(`/entity/sys_entity/${currentEntity.value.id}`, {
+    await updateEntity(currentEntity.value.entity_name, {
       display_name: currentEntity.value.display_name,
       description: currentEntity.value.description,
-      enable_workflow: currentEntity.value.enable_workflow ? 1 : 0,
-      enable_log: currentEntity.value.enable_log ? 1 : 0
+      enable_workflow: !!currentEntity.value.enable_workflow,
+      enable_log: !!currentEntity.value.enable_log
     });
     ElMessage.success('保存成功');
     refresh();
   } catch (err) {
-    ElMessage.error('保存失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('保存失败: ' + err.message);
   }
 }
 
 async function createEntity() {
   try {
-    await axiosInstance.post('/entity/sys_entity', {
+    await apiCreateEntity({
       entity_name: newEntity.value.entity_name,
       display_name: newEntity.value.display_name,
       description: newEntity.value.description,
-      is_system: 0,
-      enable_workflow: 0,
-      enable_log: 1
+      is_system: false,
+      enable_workflow: false,
+      enable_log: true
     });
     showCreateDialog.value = false;
     newEntity.value = { entity_name: '', display_name: '', description: '' };
     ElMessage.success('实体创建成功');
     refresh();
   } catch (err) {
-    ElMessage.error('创建失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('创建失败: ' + err.message);
   }
 }
 
 async function addField() {
   try {
-    await axiosInstance.post('/entity/sys_field', {
-      entity_name: currentEntity.value.entity_name,
+    await apiAddField(currentEntity.value.entity_name, {
       field_name: newField.value.field_name,
       display_name: newField.value.display_name,
       data_type: newField.value.data_type,
-      is_required: newField.value.is_required ? 1 : 0,
-      is_list_visible: newField.value.is_list_visible ? 1 : 0,
-      is_form_visible: newField.value.is_form_visible ? 1 : 0,
-      is_searchable: 1,
+      is_required: !!newField.value.is_required,
+      is_list_visible: !!newField.value.is_list_visible,
+      is_form_visible: !!newField.value.is_form_visible,
+      is_searchable: true,
       sort_order: fields.value.length + 1
     });
     showAddField.value = false;
@@ -303,36 +304,47 @@ async function addField() {
     ElMessage.success('字段添加成功');
     selectEntity(currentEntity.value);
   } catch (err) {
-    ElMessage.error('添加失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('添加失败: ' + err.message);
   }
 }
 
 async function deleteField(field) {
-  if (!confirm(`确定要删除字段 "${field.display_name}" 吗？`)) return;
   try {
-    await axiosInstance.delete(`/entity/sys_field/${field.id}`);
+    await ElMessageBox.confirm(`确定要删除字段 "${field.display_name}" 吗？`, '提示', { type: 'warning' });
+    await apiDeleteField(currentEntity.value.entity_name, field.id);
     ElMessage.success('删除成功');
     selectEntity(currentEntity.value);
   } catch (err) {
-    ElMessage.error('删除失败: ' + (err.response?.data?.message || err.message));
+    if (err !== 'cancel') {
+      ElMessage.error('删除失败: ' + err.message);
+    }
   }
 }
 
 async function saveAllFields() {
   try {
     for (const field of fields.value) {
-      await axiosInstance.patch(`/entity/sys_field/${field.id}`, {
+      await updateField(currentEntity.value.entity_name, field.id, {
         display_name: field.display_name,
         data_type: field.data_type,
-        is_required: field.is_required ? 1 : 0,
-        is_list_visible: field.is_list_visible ? 1 : 0,
-        is_form_visible: field.is_form_visible ? 1 : 0,
-        is_searchable: field.is_searchable ? 1 : 0
+        is_required: !!field.is_required,
+        is_list_visible: !!field.is_list_visible,
+        is_form_visible: !!field.is_form_visible,
+        is_searchable: !!field.is_searchable
       });
     }
     ElMessage.success('所有字段已保存');
   } catch (err) {
-    ElMessage.error('保存失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('保存失败: ' + err.message);
+  }
+}
+
+async function handlePublish() {
+  try {
+    await publishEntity(currentEntity.value.entity_name);
+    ElMessage.success('实体发布成功');
+  } catch (err) {
+    ElMessage.error('发布失败: ' + err.message);
   }
 }
 </script>

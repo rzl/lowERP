@@ -68,6 +68,8 @@
                   </el-form-item>
                   <el-form-item>
                     <el-button type="primary" @click="savePage">保存页面</el-button>
+                    <el-button type="success" @click="handlePublish">发布</el-button>
+                    <el-button type="danger" @click="handleDeletePage(currentPage)">删除</el-button>
                   </el-form-item>
                 </el-form>
               </el-tab-pane>
@@ -132,21 +134,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue';
-import axios from 'axios';
+import { ref, onMounted, watch } from 'vue';
 import { Document, Plus, Refresh, ArrowLeft } from '@element-plus/icons-vue';
-import { ElMessage } from 'element-plus';
-
-const token = localStorage.getItem('token');
-const tenantCode = localStorage.getItem('tenantCode') || 'default';
-
-const axiosInstance = axios.create({
-  baseURL: '/api',
-  headers: {
-    'Authorization': `Bearer ${token}`,
-    'X-Tenant-Code': tenantCode
-  }
-});
+import { ElMessage, ElMessageBox } from 'element-plus';
+import {
+  getPages, getPage, createPage as apiCreatePage,
+  updatePage, deletePage as apiDeletePage, publishPage
+} from '../../api/designer';
+import { getEntities } from '../../api/designer';
 
 const pages = ref([]);
 const entities = ref([]);
@@ -166,18 +161,15 @@ onMounted(() => {
 
 async function refresh() {
   try {
-    // 通过实体表查询所有页面
-    const res = await axiosInstance.get('/entity/sys_page?page=1&pageSize=1000');
-    pages.value = res.data.data.list;
+    pages.value = await getPages();
   } catch (err) {
-    console.error('加载页面失败', err);
+    ElMessage.error('加载页面失败: ' + err.message);
   }
 }
 
 async function loadEntities() {
   try {
-    const res = await axiosInstance.get('/metadata/entities');
-    entities.value = res.data.data;
+    entities.value = await getEntities();
   } catch (err) {
     console.error('加载实体失败', err);
   }
@@ -185,28 +177,29 @@ async function loadEntities() {
 
 async function selectPage(page) {
   try {
-    const res = await axiosInstance.get(`/metadata/page/${page.page_code}`);
-    currentPage.value = res.data.data;
+    const data = await getPage(page.id);
+    currentPage.value = { ...data };
     activeTab.value = 'basic';
-    
+
     // 解析列表配置
-    if (currentPage.value.list_config) {
-      try {
-        listConfig.value = JSON.parse(currentPage.value.list_config);
-      } catch {
-        listConfig.value = { showSearch: true, pageSize: 20, columns: [] };
+    if (data.list_config && typeof data.list_config === 'object') {
+      listConfig.value = data.list_config;
+    } else if (data.list_config) {
+      try { listConfig.value = JSON.parse(data.list_config); } catch {}
+    }
+
+    // 加载关联实体的字段
+    if (data.entity_name) {
+      const entityData = await getEntities();
+      const target = entityData.find(e => e.entity_name === data.entity_name);
+      if (target && target.fields) {
+        pageFields.value = target.fields;
       }
     }
-    
-    // 加载关联实体的字段
-    if (currentPage.value.entity_name) {
-      const entityRes = await axiosInstance.get(`/metadata/entity/${currentPage.value.entity_name}`);
-      pageFields.value = entityRes.data.data.fields || [];
-    }
-    
-    pageJson.value = JSON.stringify(currentPage.value, null, 2);
+
+    pageJson.value = JSON.stringify(data, null, 2);
   } catch (err) {
-    console.error('加载页面详情失败', err);
+    ElMessage.error('加载页面详情失败: ' + err.message);
   }
 }
 
@@ -217,23 +210,23 @@ async function savePage() {
       page_type: currentPage.value.page_type,
       entity_name: currentPage.value.entity_name
     };
-    
+
     if (currentPage.value.page_type === 'list') {
-      updateData.list_config = JSON.stringify(listConfig.value);
+      updateData.list_config = listConfig.value;
     }
-    
-    await axiosInstance.patch(`/entity/sys_page/${currentPage.value.id}`, updateData);
+
+    await updatePage(currentPage.value.id, updateData);
     ElMessage.success('保存成功');
     refresh();
   } catch (err) {
-    ElMessage.error('保存失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('保存失败: ' + err.message);
   }
 }
 
 async function saveFromJson() {
   try {
     const data = JSON.parse(pageJson.value);
-    await axiosInstance.patch(`/entity/sys_page/${currentPage.value.id}`, {
+    await updatePage(currentPage.value.id, {
       page_name: data.page_name,
       page_type: data.page_type,
       entity_name: data.entity_name,
@@ -243,13 +236,13 @@ async function saveFromJson() {
     ElMessage.success('从JSON保存成功');
     refresh();
   } catch (err) {
-    ElMessage.error('保存失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('保存失败: ' + err.message);
   }
 }
 
 async function createPage() {
   try {
-    await axiosInstance.post('/entity/sys_page', {
+    await apiCreatePage({
       page_code: newPage.value.page_code,
       page_name: newPage.value.page_name,
       page_type: newPage.value.page_type,
@@ -260,7 +253,28 @@ async function createPage() {
     ElMessage.success('页面创建成功');
     refresh();
   } catch (err) {
-    ElMessage.error('创建失败: ' + (err.response?.data?.message || err.message));
+    ElMessage.error('创建失败: ' + err.message);
+  }
+}
+
+async function handleDeletePage(page) {
+  try {
+    await ElMessageBox.confirm(`确定删除页面 "${page.page_name}" 吗？`, '提示', { type: 'warning' });
+    await apiDeletePage(page.id);
+    ElMessage.success('删除成功');
+    if (currentPage.value?.id === page.id) currentPage.value = null;
+    refresh();
+  } catch (err) {
+    if (err !== 'cancel') ElMessage.error('删除失败: ' + err.message);
+  }
+}
+
+async function handlePublish() {
+  try {
+    await publishPage(currentPage.value.id);
+    ElMessage.success('页面发布成功');
+  } catch (err) {
+    ElMessage.error('发布失败: ' + err.message);
   }
 }
 
