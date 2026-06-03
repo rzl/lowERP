@@ -88,14 +88,23 @@
         <el-form-item label="到期日期" prop="expireDate">
           <el-date-picker v-model="form.expireDate" type="date" placeholder="选择到期日期" style="width: 100%" value-format="YYYY-MM-DD" />
         </el-form-item>
+        <el-form-item label="管理员账号" prop="adminUsername" v-if="!isEdit">
+          <el-input v-model="form.adminUsername" placeholder="默认 admin" />
+        </el-form-item>
+        <el-form-item label="初始密码" prop="adminPassword" v-if="!isEdit">
+          <el-input v-model="form.adminPassword" placeholder="默认 123456" />
+        </el-form-item>
+        <el-form-item label="管理员账号" prop="adminUsername" v-if="isEdit">
+          <el-input v-model="form.adminUsername" placeholder="管理员账号" />
+        </el-form-item>
+        <el-form-item label="修改密码" prop="adminPassword" v-if="isEdit">
+          <el-input v-model="form.adminPassword" placeholder="留空则不修改密码" />
+        </el-form-item>
         <el-form-item label="管理员邮箱" prop="adminEmail">
           <el-input v-model="form.adminEmail" placeholder="可选" />
         </el-form-item>
         <el-form-item label="管理员手机" prop="adminPhone">
           <el-input v-model="form.adminPhone" placeholder="可选" />
-        </el-form-item>
-        <el-form-item label="初始密码" prop="adminPassword" v-if="!isEdit">
-          <el-input v-model="form.adminPassword" placeholder="默认 123456" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -130,6 +139,7 @@ const form = ref({
   tenantName: '',
   packageType: 'standard',
   expireDate: '',
+  adminUsername: 'admin',
   adminEmail: '',
   adminPhone: '',
   adminPassword: '123456'
@@ -175,6 +185,7 @@ function openCreate() {
     tenantName: '',
     packageType: 'standard',
     expireDate: '',
+    adminUsername: 'admin',
     adminEmail: '',
     adminPhone: '',
     adminPassword: '123456'
@@ -191,6 +202,7 @@ function openEdit(row) {
     tenantName: row.tenant_name,
     packageType: row.package_type,
     expireDate: row.expire_date,
+    adminUsername: row.admin_username || 'admin',
     adminEmail: row.admin_email || '',
     adminPhone: row.admin_phone || '',
     adminPassword: ''
@@ -204,10 +216,13 @@ async function submitForm() {
 
   try {
     if (isEdit.value) {
-      await updateTenant(currentId.value, {
+      const updateBody = {
         tenantName: form.value.tenantName,
         expireDate: form.value.expireDate || undefined
-      });
+      };
+      if (form.value.adminUsername) updateBody.adminUsername = form.value.adminUsername;
+      if (form.value.adminPassword) updateBody.adminPassword = form.value.adminPassword;
+      await updateTenant(currentId.value, updateBody);
       ElMessage.success('更新成功');
     } else {
       await createTenant(form.value);

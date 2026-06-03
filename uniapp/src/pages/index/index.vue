@@ -37,7 +37,7 @@
       <view v-for="menu in menus" :key="menu.id" class="menu-group">
         <view class="menu-group-title">{{ menu.menu_name }}</view>
         <view v-for="child in menu.children" :key="child.id" class="menu-item" @click="handleMenuClick(child)">
-          <text class="menu-icon">{{ child.icon || '•' }}</text>
+          <text class="menu-icon">{{ getMenuIcon(child.icon) }}</text>
           <text class="menu-name">{{ child.menu_name }}</text>
           <text class="menu-arrow">›</text>
         </view>
@@ -67,6 +67,34 @@ function navigateToEntity(entityName) {
   uni.navigateTo({
     url: `/pages/entity-list/entity-list?entityName=${entityName}`
   });
+}
+
+function getMenuIcon(icon) {
+  if (!icon) return '•';
+  const map = {
+    goods: '📦',
+    folder: '📁',
+    shop: '🏪',
+    user: '👤',
+    home: '🏠',
+    document: '📄',
+    'document-checked': '✅',
+    'document-delete': '🗑️',
+    database: '🗄️',
+    cart: '🛒',
+    sell: '💰',
+    box: '📦',
+    'data-line': '📊',
+    bottom: '⬇️',
+    top: '⬆️',
+    refresh: '🔄',
+    search: '🔍',
+    money: '💵',
+    wallet: '👛',
+    plus: '➕',
+    minus: '➖'
+  };
+  return map[icon] || '•';
 }
 
 function handleMenuClick(menu) {
@@ -167,6 +195,8 @@ function handleMenuClick(menu) {
   text-align: center;
   margin-right: 8px;
   color: #2979ff;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .menu-name {

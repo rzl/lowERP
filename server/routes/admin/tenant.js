@@ -18,9 +18,10 @@ const createTenantSchema = Joi.object({
   tenantCode: Joi.string().required().min(3).max(30).pattern(/^[a-z0-9_]+$/),
   packageType: Joi.string().valid('free', 'standard', 'pro', 'enterprise').default('standard'),
   expireDate: Joi.date().allow('', null),
+  adminUsername: Joi.string().min(2).max(50).allow('').default('admin'),
+  adminPassword: Joi.string().min(6).max(50).allow('').default('123456'),
   adminEmail: Joi.string().email().allow('', null),
-  adminPhone: Joi.string().allow('', null),
-  adminPassword: Joi.string().min(6).max(50).allow('').default('123456')
+  adminPhone: Joi.string().allow('', null)
 });
 
 /**
@@ -79,12 +80,15 @@ router.post('/', async (req, res, next) => {
     const dbPath = `./data/tenants/${value.tenantCode}/erp.db`;
     const storagePath = `./data/tenants/${value.tenantCode}/files`;
     
+    const adminUsername = value.adminUsername || 'admin';
+    
     // 1. 在平台库创建租户记录
     const [tenantId] = await db('sys_tenant').insert({
       tenant_code: value.tenantCode,
       tenant_name: value.tenantName,
       package_type: value.packageType,
       expire_date: value.expireDate || null,
+      admin_username: adminUsername,
       admin_email: value.adminEmail || null,
       admin_phone: value.adminPhone || null,
       db_path: dbPath,
@@ -94,23 +98,31 @@ router.post('/', async (req, res, next) => {
     // 2. 创建租户数据库并执行迁移
     await createTenantDatabase(value.tenantCode);
     
-    // 3. 创建/更新租户管理员账号（迁移已自动创建admin，此处更新密码）
+    // 3. 创建/更新租户管理员账号
     const tenantDb = require('../../core/db').getTenantDb(value.tenantCode);
     const hash = await bcrypt.hash(value.adminPassword, 10);
     
-    const existingAdmin = await tenantDb('sys_user').where('username', 'admin').first();
-    if (existingAdmin) {
-      await tenantDb('sys_user').where('id', existingAdmin.id).update({
+    const existingUser = await tenantDb('sys_user').where('username', adminUsername).first();
+    if (existingUser) {
+      await tenantDb('sys_user').where('id', existingUser.id).update({
         password_hash: hash,
         real_name: '管理员'
       });
     } else {
-      await tenantDb('sys_user').insert({
-        username: 'admin',
+      const [newUserId] = await tenantDb('sys_user').insert({
+        username: adminUsername,
         password_hash: hash,
         real_name: '管理员',
         status: 'active'
       });
+      // 关联超级管理员角色
+      const superAdminRole = await tenantDb('sys_role').where('role_code', 'super_admin').first();
+      if (superAdminRole) {
+        await tenantDb('sys_user_role').insert({
+          user_id: newUserId,
+          role_id: superAdminRole.id
+        });
+      }
     }
     
     logger.info('租户创建成功', { tenantCode: value.tenantCode, tenantId });
@@ -152,15 +164,50 @@ router.get('/:id', async (req, res, next) => {
 router.put('/:id', async (req, res, next) => {
   try {
     const db = getPlatformDb();
-    const { status, tenantName, expireDate } = req.body;
+    const { status, tenantName, expireDate, adminUsername, adminPassword } = req.body;
+    
+    const tenant = await db('sys_tenant').where('id', req.params.id).first();
+    if (!tenant) {
+      return res.status(404).json(response.notFound('租户不存在'));
+    }
     
     const updateData = {};
     if (status) updateData.status = status;
     if (tenantName) updateData.tenant_name = tenantName;
-    if (expireDate) updateData.expire_date = expireDate;
+    if (expireDate !== undefined) updateData.expire_date = expireDate || null;
+    if (adminUsername) updateData.admin_username = adminUsername;
     updateData.updated_at = new Date();
     
     await db('sys_tenant').where('id', req.params.id).update(updateData);
+    
+    // 如果提供了密码，更新租户数据库中的管理员密码
+    if (adminPassword && adminPassword.length >= 6) {
+      const tenantDb = require('../../core/db').getTenantDb(tenant.tenant_code);
+      const hash = await bcrypt.hash(adminPassword, 10);
+      const targetUsername = adminUsername || tenant.admin_username || 'admin';
+      
+      const existingUser = await tenantDb('sys_user').where('username', targetUsername).first();
+      if (existingUser) {
+        await tenantDb('sys_user').where('id', existingUser.id).update({
+          password_hash: hash,
+          real_name: '管理员'
+        });
+      } else {
+        const [newUserId] = await tenantDb('sys_user').insert({
+          username: targetUsername,
+          password_hash: hash,
+          real_name: '管理员',
+          status: 'active'
+        });
+        const superAdminRole = await tenantDb('sys_role').where('role_code', 'super_admin').first();
+        if (superAdminRole) {
+          await tenantDb('sys_user_role').insert({
+            user_id: newUserId,
+            role_id: superAdminRole.id
+          });
+        }
+      }
+    }
     
     res.json(response.success(null, '更新成功'));
   } catch (err) {
