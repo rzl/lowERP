@@ -41,7 +41,8 @@ lowERP/
 | 请求上下文 | cls-hooked | 4.2.2（替代 AsyncLocalStorage） |
 | 脚本沙箱 | vm2 (依赖中) / new Function (当前实际使用) | 见已知问题 |
 | 文件上传 | multer | 1.4.5-lts.1 |
-| PC 管理后台 | Vue3 + Element Plus + Pinia + Vue Router + Vite | 端口 5174 |
+| PC 业务管理后台 | Vue3 + Element Plus + Pinia + Vue Router + Vite | 端口 5180 |
+| PC 平台管理后台 | Vue3 + Element Plus + Pinia + Vue Router + Vite | 端口 5181 |
 | 跨端业务端 | uni-app (Vue3 + Vite) + Pinia | 端口 5173 (H5) |
 
 ---
@@ -76,7 +77,7 @@ npm run seed
 ```bash
 cd admin
 npm install
-npm run dev      # 端口 5174，代理 /api -> localhost:3108
+npm run dev      # 端口 5180，代理 /api -> localhost:3108
 npm run build    # 生产构建
 npm run preview  # 预览构建产物
 ```
@@ -103,6 +104,9 @@ cd server && npm run dev
 cd admin && npm run dev
 
 # 终端 3
+cd platform-admin && npm run dev
+
+# 终端 4
 cd uniapp && npm run dev:h5
 ```
 

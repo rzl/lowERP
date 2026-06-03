@@ -188,7 +188,8 @@ PATCH /api/entity/receipt/13 {status: "confirmed"}
 |------|------|------|
 | 后端API | http://localhost:3108 | 🟢 运行中 |
 | uni-app H5 | http://localhost:5175 | 🟢 运行中 |
-| Vue3 Admin | http://localhost:5174 | 🟢 运行中 |
+| Vue3 Admin | http://localhost:5180 | 🟢 运行中 |
+| 平台管理后台 | http://localhost:5181 | 🟢 运行中 |
 
 ## 环境信息
 
@@ -250,7 +251,8 @@ e4400e8 feat: Phase 2 业务模块配置完成
 
 - 后端端口：`3108`
 - uni-app H5端口：`5175`
-- Admin端口：`5174`
+- Admin端口：`5180`
+- 平台管理后台端口：`5181`
 - 默认租户：`default`
 - 默认账号：`admin` / `admin123`
 
@@ -268,6 +270,9 @@ cd uniapp && npm run build:mp-weixin
 
 # Admin管理后台
 cd admin && npm run dev
+
+# 平台管理后台
+cd platform-admin && npm run dev
 ```
 
 ## 已知问题
