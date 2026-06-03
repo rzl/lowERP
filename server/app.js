@@ -93,14 +93,29 @@ async function initPlatformDatabase() {
 }
 
 // 租户解析中间件（排除不需要租户的路由）
-app.use((req, res, next) => {
-  // 健康检查、平台管理接口不需要租户解析（设计器接口需要租户）
-  const noTenantPaths = ['/api/health', '/api/admin/tenant'];
-  if (noTenantPaths.some(p => req.path.startsWith(p))) {
+app.use(async (req, res, next) => {
+  // 健康检查完全跳过
+  if (req.path.startsWith('/api/health')) {
     return next();
   }
-  
-  // 其他接口需要租户解析
+
+  // 平台管理接口不需要验证租户，但仍需默认租户DB供认证使用
+  if (req.path.startsWith('/api/admin/tenant')) {
+    const { getTenantDb } = require('./core/db');
+    const { runInContext } = require('./core/context');
+    const tenantCode = req.headers['x-tenant-code'] || 'default';
+    try {
+      const tenantDb = getTenantDb(tenantCode);
+      req.tenant = { code: tenantCode, db: tenantDb };
+      runInContext({ tenantCode, db: tenantDb, user: null }, () => next());
+    } catch (err) {
+      logger.error('平台管理接口租户DB初始化失败', { error: err.message });
+      return next();
+    }
+    return;
+  }
+
+  // 其他接口需要完整租户解析
   tenantResolver(req, res, next);
 });
 

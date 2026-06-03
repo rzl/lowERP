@@ -17,10 +17,10 @@ const createTenantSchema = Joi.object({
   tenantName: Joi.string().required().min(2).max(100),
   tenantCode: Joi.string().required().min(3).max(30).pattern(/^[a-z0-9_]+$/),
   packageType: Joi.string().valid('free', 'standard', 'pro', 'enterprise').default('standard'),
-  expireDate: Joi.date(),
-  adminEmail: Joi.string().email(),
-  adminPhone: Joi.string(),
-  adminPassword: Joi.string().min(6).max(50).default('123456')
+  expireDate: Joi.date().allow('', null),
+  adminEmail: Joi.string().email().allow('', null),
+  adminPhone: Joi.string().allow('', null),
+  adminPassword: Joi.string().min(6).max(50).allow('').default('123456')
 });
 
 /**
@@ -94,16 +94,24 @@ router.post('/', async (req, res, next) => {
     // 2. 创建租户数据库并执行迁移
     await createTenantDatabase(value.tenantCode);
     
-    // 3. 创建租户管理员账号
+    // 3. 创建/更新租户管理员账号（迁移已自动创建admin，此处更新密码）
     const tenantDb = require('../../core/db').getTenantDb(value.tenantCode);
     const hash = await bcrypt.hash(value.adminPassword, 10);
     
-    await tenantDb('sys_user').insert({
-      username: 'admin',
-      password_hash: hash,
-      real_name: '管理员',
-      status: 'active'
-    });
+    const existingAdmin = await tenantDb('sys_user').where('username', 'admin').first();
+    if (existingAdmin) {
+      await tenantDb('sys_user').where('id', existingAdmin.id).update({
+        password_hash: hash,
+        real_name: '管理员'
+      });
+    } else {
+      await tenantDb('sys_user').insert({
+        username: 'admin',
+        password_hash: hash,
+        real_name: '管理员',
+        status: 'active'
+      });
+    }
     
     logger.info('租户创建成功', { tenantCode: value.tenantCode, tenantId });
     

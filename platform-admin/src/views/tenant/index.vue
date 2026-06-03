@@ -1,75 +1,72 @@
 <template>
-  <div class="tenant-manager">
-    <el-container>
-      <el-header class="header">
-        <div class="logo">
-          <el-button link @click="$router.push('/')">
-            <el-icon><ArrowLeft /></el-icon>
-          </el-button>
-          <span>租户管理</span>
-        </div>
-      </el-header>
+  <div class="platform-admin">
+    <el-header class="header">
+      <div class="logo">lowERP 平台管理后台</div>
+      <div class="user-info">
+        <span>平台管理员</span>
+        <el-button link @click="handleLogout">退出</el-button>
+      </div>
+    </el-header>
 
-      <el-main class="main-content">
-        <el-card>
-          <template #header>
-            <div class="card-header">
-              <span>租户列表</span>
-              <el-button type="primary" @click="openCreate">新增租户</el-button>
-            </div>
-          </template>
+    <el-main class="main-content">
+      <el-card>
+        <template #header>
+          <div class="card-header">
+            <span>租户列表</span>
+            <el-button type="primary" @click="openCreate">新增租户</el-button>
+          </div>
+        </template>
 
-          <el-table :data="tenantList" v-loading="loading" stripe border>
-            <el-table-column type="index" width="50" />
-            <el-table-column prop="tenant_code" label="租户编码" width="120" />
-            <el-table-column prop="tenant_name" label="租户名称" width="150" />
-            <el-table-column prop="package_type" label="套餐" width="100">
-              <template #default="scope">
-                <el-tag :type="packageTypeTag(scope.row.package_type)" size="small">
-                  {{ packageTypeLabel(scope.row.package_type) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="status" label="状态" width="90">
-              <template #default="scope">
-                <el-tag :type="scope.row.status === 'active' ? 'success' : 'info'" size="small">
-                  {{ scope.row.status === 'active' ? '启用' : '停用' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="admin_email" label="管理员邮箱" min-width="160">
-              <template #default="scope">{{ scope.row.admin_email || '-' }}</template>
-            </el-table-column>
-            <el-table-column prop="expire_date" label="到期日" width="120">
-              <template #default="scope">{{ scope.row.expire_date || '-' }}</template>
-            </el-table-column>
-            <el-table-column prop="created_at" label="创建时间" width="160">
-              <template #default="scope">{{ formatTime(scope.row.created_at) }}</template>
-            </el-table-column>
-            <el-table-column label="操作" width="220" fixed="right">
-              <template #default="scope">
-                <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
-                <el-button link type="success" @click="handleBackup(scope.row)">备份</el-button>
-                <el-button link :type="scope.row.status === 'active' ? 'danger' : 'success'" @click="toggleStatus(scope.row)">
-                  {{ scope.row.status === 'active' ? '停用' : '启用' }}
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+        <el-table :data="tenantList" v-loading="loading" stripe border>
+          <el-table-column type="index" width="50" />
+          <el-table-column prop="tenant_code" label="租户编码" width="120" />
+          <el-table-column prop="tenant_name" label="租户名称" width="150" />
+          <el-table-column prop="package_type" label="套餐" width="100">
+            <template #default="scope">
+              <el-tag :type="packageTypeTag(scope.row.package_type)" size="small">
+                {{ packageTypeLabel(scope.row.package_type) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="90">
+            <template #default="scope">
+              <el-tag :type="scope.row.status === 'active' ? 'success' : 'info'" size="small">
+                {{ scope.row.status === 'active' ? '启用' : '停用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="admin_email" label="管理员邮箱" min-width="160">
+            <template #default="scope">{{ scope.row.admin_email || '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="expire_date" label="到期日" width="120">
+            <template #default="scope">{{ scope.row.expire_date || '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="created_at" label="创建时间" width="160">
+            <template #default="scope">{{ formatTime(scope.row.created_at) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="220" fixed="right">
+            <template #default="scope">
+              <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
+              <el-button link type="success" @click="handleBackup(scope.row)">备份</el-button>
+              <el-button link :type="scope.row.status === 'active' ? 'danger' : 'success'" @click="toggleStatus(scope.row)">
+                {{ scope.row.status === 'active' ? '停用' : '启用' }}
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
 
-          <el-pagination
-            v-if="pagination.total > 0"
-            class="pagination"
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="pagination.total"
-            layout="total, prev, pager, next"
-            @current-change="loadList"
-          />
-          <el-empty v-if="!loading && tenantList.length === 0" description="暂无租户数据" />
-        </el-card>
-      </el-main>
-    </el-container>
+        <el-pagination
+          v-if="pagination.total > 0"
+          class="pagination"
+          v-model:current-page="page"
+          v-model:page-size="pageSize"
+          :total="pagination.total"
+          layout="total, prev, pager, next"
+          @current-change="loadList"
+        />
+        <el-empty v-if="!loading && tenantList.length === 0" description="暂无租户数据" />
+      </el-card>
+    </el-main>
 
     <!-- 新增/编辑弹窗 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="500px">
@@ -111,10 +108,11 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import { ArrowLeft } from '@element-plus/icons-vue';
+import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { getTenantList, createTenant, updateTenant, backupTenant } from '../../api/tenant';
 
+const router = useRouter();
 const loading = ref(false);
 const tenantList = ref([]);
 const page = ref(1);
@@ -249,6 +247,11 @@ async function handleBackup(row) {
   }
 }
 
+function handleLogout() {
+  localStorage.removeItem('platform_token');
+  router.push('/login');
+}
+
 function packageTypeLabel(type) {
   const map = { free: '免费版', standard: '标准版', pro: '专业版', enterprise: '企业版' };
   return map[type] || type;
@@ -266,22 +269,29 @@ function formatTime(str) {
 </script>
 
 <style scoped>
-.tenant-manager {
-  height: 100vh;
+.platform-admin {
+  min-height: 100vh;
 }
 
 .header {
   background: #001529;
   color: #fff;
+  height: 56px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
 }
 
 .logo {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.user-info {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 16px;
+  gap: 16px;
 }
 
 .main-content {

@@ -35,12 +35,6 @@ const routes = [
     component: () => import('../views/approval/index.vue'),
     meta: { title: '审批中心' }
   },
-  {
-    path: '/tenant',
-    name: 'Tenant',
-    component: () => import('../views/tenant/index.vue'),
-    meta: { title: '租户管理' }
-  }
 ];
 
 const router = createRouter({

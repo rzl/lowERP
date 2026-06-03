@@ -26,7 +26,7 @@ const changePasswordSchema = Joi.object({
  */
 router.post('/login', async (req, res, next) => {
   try {
-    const { error, value } = loginSchema.validate(req.body);
+    const { error, value } = loginSchema.validate(req.body, { allowUnknown: true });
     if (error) {
       return res.status(422).json(response.validationError(
         error.details.map(d => ({ field: d.path.join('.'), message: d.message }))
